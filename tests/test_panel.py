@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import uuid
 
 import numpy as np
@@ -177,7 +178,8 @@ class TestPanel(unittest.TestCase):
 
     def test_only_this_computer_and_this_page_have_access(self) -> None:
         self.watcher.sample()
-        server = PanelServer(self.watcher, port=0)
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("slow name lookup")):
+            server = PanelServer(self.watcher, port=0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
