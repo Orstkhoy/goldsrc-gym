@@ -89,7 +89,10 @@ class TestTrainerRndE3bAndPriors(unittest.TestCase):
                 0,
                 255,
             ).astype(np.uint8)
-            _, vid_npz = encode_frames_to_cache(frames, clip_label="c1a0_ref", cache_dir=tmp_dir)
+            priors_out = tmp_dir / "cli_priors.npz"
+            self.assertEqual(cli_main(["train-priors", "--episodes-per-gym", "1", "--out", str(priors_out)]), 0)
+            bridge = TrainedVideoPriors.load_npz(priors_out).to_rayclip_space()
+            _, vid_npz = encode_frames_to_cache(frames, clip_label="c1a0_ref", cache_dir=tmp_dir, bridge=bridge)
             self.assertIsNotNone(vid_npz)
 
             # 2. Train on a chamber with an injected Layer-2 emissive crate bug (#109)
@@ -109,6 +112,7 @@ class TestTrainerRndE3bAndPriors(unittest.TestCase):
                         steps_per_iter=20,
                         seed=2026,
                         video_latents_npz=vid_npz,
+                        priors_npz=priors_out,
                         checkpoint_out=ckpt_path,
                         repro_dir=repro_dir,
                     ),
@@ -126,10 +130,8 @@ class TestTrainerRndE3bAndPriors(unittest.TestCase):
             eval_res = evaluate_checkpoint(ckpt_path, gym_id="crate_bridge", episodes=2, seed=2026)
             self.assertEqual(eval_res["episodes"], 2)
 
-            # 4. Smoke-test CLI entrypoints (train-priors, train, eval)
-            priors_out = tmp_dir / "cli_priors.npz"
+            # 4. Smoke-test CLI entrypoints (train, eval)
             cli_ckpt = tmp_dir / "cli_policy.npz"
-            self.assertEqual(cli_main(["train-priors", "--episodes-per-gym", "1", "--out", str(priors_out)]), 0)
             self.assertEqual(
                 cli_main(
                     [

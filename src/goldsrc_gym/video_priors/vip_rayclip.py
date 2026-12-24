@@ -3,10 +3,12 @@ Rank 5 — 128-D Cross-Modal `VIP + RayCLIP` Shared Latent Space & Potential Sha
 
 Projects both `160x120` RGB video frames and headless `64x36` 3D RayGrid tensors
 onto L2-normalized 128-D structural vectors so `--backend=null` workers can compute
-telescoping potential-based progress shaping `gamma * Phi(s') - Phi(s)` at 12,800+ steps/s.
+telescoping potential-based progress shaping `gamma * Phi(s') - Phi(s)`.
 """
 
 from __future__ import annotations
+
+import hashlib
 
 import numpy as np
 from goldsrc_gym.types import Observation, RAY_H, RAY_W
@@ -65,6 +67,13 @@ class CrossModalRayClipSpace:
         self.rgb_proj = rng.normal(
             0.0, 1.0 / np.sqrt(float(RGB_FEAT_DIM)), size=(RGB_FEAT_DIM, self.latent_dim)
         ).astype(np.float32)
+
+    def fingerprint(self) -> str:
+        """Identifies the projections. Latents are only comparable when their fingerprints match."""
+        digest = hashlib.sha256()
+        for proj in (self.ray_proj, self.rgb_proj):
+            digest.update(np.ascontiguousarray(proj, dtype="<f4").tobytes())
+        return digest.hexdigest()[:16]
 
     def encode_raygrid(self, obs: Observation) -> np.ndarray:
         inv_depth = 1.0 - (obs.ray_depth_q16.astype(np.float32).reshape(-1) / 65535.0)
