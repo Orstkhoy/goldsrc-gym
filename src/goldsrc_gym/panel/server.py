@@ -12,6 +12,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import pathlib
+from socketserver import TCPServer
 import threading
 import time
 from typing import Any
@@ -187,6 +188,11 @@ class PanelServer(ThreadingHTTPServer):
     def __init__(self, watcher: RunWatcher, port: int = 8765) -> None:
         self.watcher = watcher
         super().__init__(("127.0.0.1", port), _Handler)
+
+    def server_bind(self) -> None:
+        # `HTTPServer` looks up the network name of the computer here, which can take half a minute on macOS
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
 
     @property
     def url(self) -> str:
