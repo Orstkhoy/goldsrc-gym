@@ -6,17 +6,26 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
+import threading
 from typing import Any
 
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.worker_pool import split_game_dir
+from goldsrc_gym.panel.issues import IssueError, IssueTracker
 
 
 class BugInbox:
     def __init__(
-        self, store: BugStore, *, game_bin: pathlib.Path | None = None, game_dir: pathlib.Path | None = None
+        self,
+        store: BugStore,
+        *,
+        game_bin: pathlib.Path | None = None,
+        game_dir: pathlib.Path | None = None,
+        issues: IssueTracker | None = None,
     ) -> None:
         self.store = store
+        self.issues = issues
+        self._posting = threading.Lock()  # a double click must not create two issues
         self.game_bin = game_bin
         self.game_dir = game_dir
         self._game: subprocess.Popen[bytes] | None = None
@@ -44,13 +53,39 @@ class BugInbox:
                     "found": r.found,
                     "verdict": r.verdict,
                     "draft": r.markdown(),
+                    "issue_url": r.issue_url,
                 }
                 for r in reports
             ],
             "real": real,
             "judged": judged,
             "can_watch": self.can_watch,
+            "issue_repo": self.issues.repo if self.issues is not None else None,
         }
+
+    def preview_issue(self, bug_id: str) -> dict[str, str] | None:
+        try:
+            report = self.store.get(bug_id)
+        except ValueError:
+            return None
+        return self.issues.preview(report) if report is not None and self.issues is not None else None
+
+    def create_issue(self, bug_id: str) -> str:
+        """Post a confirmed bug and return the address of its issue."""
+        if self.issues is None:
+            raise IssueError("No repository is set up for issues.")
+        with self._posting:
+            try:
+                report = self.store.get(bug_id)
+            except ValueError:
+                report = None
+            if report is None:
+                raise IssueError("This bug is not in the inbox.")
+            if report.issue_url:
+                return report.issue_url
+            url = self.issues.create(report)
+            self.store.link_issue(bug_id, url)
+            return url
 
     def judge(self, bug_id: str, verdict: str) -> bool:
         try:

@@ -349,14 +349,15 @@ def _cmd_check_bugs(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
-def _cmd_panel(port: int, open_browser: bool, game_bin: str | None, game_dir: str | None) -> int:
-    from goldsrc_gym.panel import BugInbox, PanelServer, RunWatcher
+def _cmd_panel(port: int, open_browser: bool, game_bin: str | None, game_dir: str | None, issue_repo: str) -> int:
+    from goldsrc_gym.panel import BugInbox, IssueTracker, PanelServer, RunWatcher
 
     watcher = RunWatcher()
     inbox = BugInbox(
         BugStore(),
         game_bin=pathlib.Path(game_bin).resolve() if game_bin else None,
         game_dir=pathlib.Path(game_dir) if game_dir else None,
+        issues=IssueTracker(issue_repo) if issue_repo else None,
     )
     try:
         server = PanelServer(watcher, port, inbox=inbox)
@@ -521,6 +522,9 @@ def main(argv: list[str] | None = None) -> int:
     p_panel.add_argument("--port", type=int, default=8765)
     p_panel.add_argument("--game-bin", default=None, help="Path to goldsrc_reborn, to watch bugs in the game window")
     p_panel.add_argument("--game-dir", default=None, help="Your Half-Life folder, needed with --game-bin")
+    p_panel.add_argument(
+        "--issue-repo", default="Orstkhoy/goldsrc-reborn", help="Where 'Create issue' posts. An empty name removes the button"
+    )
     p_panel.add_argument("--no-browser", action="store_true", help="Only print the address")
 
     p_priors = sub.add_parser("train-priors", help="Fit cross-modal RayCLIP + VPT Inverse Dynamics priors")
@@ -554,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "campaign":
         return _cmd_campaign(args)
     if args.command == "panel":
-        return _cmd_panel(args.port, not args.no_browser, args.game_bin, args.game_dir)
+        return _cmd_panel(args.port, not args.no_browser, args.game_bin, args.game_dir, args.issue_repo)
     if args.command == "hunt":
         return _cmd_hunt(args)
     if args.command == "mail":

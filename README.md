@@ -117,7 +117,7 @@ goldsrc-gym hunt --engine-bin path/to/gsr_qa_worker --game-dir "path/to/Half-Lif
 goldsrc-gym panel --game-bin path/to/goldsrc_reborn --game-dir "path/to/Half-Life"
 ```
 
-The bots play every single-player map in turn. An alarm only becomes a report if it happens again in 3 of 3 replays from a fresh start. Reports are shortened, merged with known ones, and wait in the panel's inbox for your verdict. "Watch in game" plays the recording in the normal game window and then hands you control. `goldsrc-gym check-bugs` replays all stored bugs on another engine build.
+The bots play every single-player map in turn. An alarm only becomes a report if it happens again in 3 of 3 replays from a fresh start. Reports are shortened, merged with known ones, and wait in the panel's inbox for your verdict. "Watch in game" plays the recording in the normal game window and then hands you control. Bugs you confirmed can be posted as a GitHub issue with "Create issue", after you have seen the full text. This uses the sign-in of the `gh` program. `goldsrc-gym check-bugs` replays all stored bugs on another engine build.
 
 `goldsrc-gym mail setup you@gmail.com` sends you one mail after each hunt that proves new bugs. It asks for a Google app password, which is kept in the Windows Credential Manager. `goldsrc-gym mail off` deletes it again.
 

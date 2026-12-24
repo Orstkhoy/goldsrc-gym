@@ -64,6 +64,8 @@ select { font: inherit; color: var(--text); background: var(--surface); border: 
 .actions .main { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 .meter { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--sunken); vertical-align: middle; margin: 0 8px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); }
 pre { white-space: pre-wrap; background: var(--sunken); padding: 10px; border-radius: 8px; margin: 6px 0 0; font: 12px/1.5 ui-monospace, monospace; }
+dialog { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 64px); } dialog::backdrop { background: rgb(0 0 0 / .55); }
+dialog pre { max-height: 46vh; overflow: auto; } dialog .actions { margin-top: 14px; } .error { color: var(--bad-text); } a { color: var(--accent); } a.link { align-self: center; }
 @media (max-width: 700px) { .bug { grid-template-columns: minmax(0, 1fr); } .actions { justify-content: start; } }
 .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
 .engine { text-align: left; padding: 10px; border-radius: 12px; display: grid; gap: 8px; }
@@ -132,6 +134,13 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
   <section><div class="head"><h2>Engines</h2><span class="muted">Bright is near, dark is far</span></div><div class="engines" id="engines"></div></section>
 </main>
 <div id="tip"></div>
+<dialog id="issue" aria-labelledby="issue-head">
+  <h2 id="issue-head">Create a public issue?</h2>
+  <p class="muted" id="issue-where"></p>
+  <b id="issue-title"></b><pre id="issue-body"></pre>
+  <p class="error" id="issue-error" role="alert"></p>
+  <div class="actions"><button id="issue-cancel">Cancel</button><button class="main" id="issue-post">Post publicly</button></div>
+</dialog>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -380,10 +389,25 @@ function bugRow(b) {
   const more = el("details"), copy = button("Copy", async () => { await navigator.clipboard.writeText(b.draft); copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1500); });
   copy.style.marginTop = "8px"; more.style.marginTop = "6px"; more.append(el("summary", `Position and issue draft`), el("p", `Position ${b.at.join(", ")}`, "num"), el("pre", b.draft), copy); left.append(more);
   if (bugData.can_watch) right.append(button("\u25B6 Watch in game", () => post(`/api/bugs/${b.id}/watch`), b.verdict ? "" : "main"));
-  if (b.verdict) right.append(button("Undo verdict", () => post(`/api/bugs/${b.id}/verdict/open`)));
-  else right.append(button("Real bug", () => post(`/api/bugs/${b.id}/verdict/real`)), button("False alarm", () => post(`/api/bugs/${b.id}/verdict/false`)));
+  if (b.issue_url) { const a = el("a", "Issue #" + b.issue_url.split("/").pop(), "link"); a.href = b.issue_url; a.target = "_blank"; a.rel = "noopener"; right.append(a); }
+  else if (b.verdict === "real" && bugData.issue_repo) right.append(button("Create issue", () => askIssue(b.id), "main"));
+  if (b.verdict && !b.issue_url) right.append(button("Undo verdict", () => post(`/api/bugs/${b.id}/verdict/open`)));
+  else if (!b.verdict) right.append(button("Real bug", () => post(`/api/bugs/${b.id}/verdict/real`)), button("False alarm", () => post(`/api/bugs/${b.id}/verdict/false`)));
   row.append(left, right); return row;
 }
+async function askIssue(id) {
+  const r = await fetch("/api/issue-preview/" + id); if (!r.ok) return; const p = await r.json(), post = $("issue-post");
+  $("issue-where").textContent = `Everyone can read it on github.com/${p.repo}. This is exactly what gets posted:`; $("issue-title").textContent = p.title; $("issue-body").textContent = p.body; $("issue-error").textContent = "";
+  post.disabled = false; post.textContent = "Post publicly";
+  post.onclick = async () => {
+    post.disabled = true; post.textContent = "Posting...";
+    try { const a = await (await fetch(`/api/bugs/${id}/issue`, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}})).json(); if (a.ok) { $("issue").close(); loadBugs(); return; } $("issue-error").textContent = a.error || "It was not posted."; }
+    catch { $("issue-error").textContent = "The panel server did not answer. Check the issue list before you try again."; }
+    post.disabled = false; post.textContent = "Try again";
+  };
+  $("issue").showModal(); $("issue-cancel").focus();
+}
+$("issue-cancel").onclick = () => $("issue").close();
 setInterval(loadPlan, 2000); setInterval(loadBugs, 2000); setInterval(loadMaps, 3000); loadBugs(); poll();
 loadMaps().then(() => { if (!planMap && maps.length && !(state && state.live.length)) showMap(maps[0].map, false); });
 </script>
