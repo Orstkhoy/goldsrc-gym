@@ -1,0 +1,78 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "goldsrc-gym"
+version = "0.1.0"
+description = "Taint-gated self-learning Half-Life / GoldSrc RL environment, cross-modal video-prior accelerator, and automated campaign bug oracle."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [
+  { name = "Orstkhoy" }
+]
+keywords = [
+  "reinforcement-learning",
+  "half-life",
+  "goldsrc",
+  "gymnasium",
+  "pufferlib",
+  "go-explore",
+  "automated-qa",
+  "game-ai"
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: C",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Software Development :: Testing"
+]
+dependencies = [
+  "numpy>=1.26.0"
+]
+
+[project.optional-dependencies]
+rl = [
+  "gymnasium>=0.29.1",
+  "torch>=2.4.0"
+]
+puffer = [
+  "gymnasium>=0.29.1",
+  "pufferlib>=2.0.0",
+  "torch>=2.4.0"
+]
+video = [
+  "av>=12.0.0",
+  "torch>=2.4.0"
+]
+dev = [
+  "pytest>=8.0.0",
+  "ruff>=0.6.0"
+]
+
+[project.scripts]
+goldsrc-gym = "goldsrc_gym.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Orstkhoy/goldsrc-gym"
+Repository = "https://github.com/Orstkhoy/goldsrc-gym"
+Issues = "https://github.com/Orstkhoy/goldsrc-gym/issues"
+Engine = "https://github.com/Orstkhoy/goldsrc-reborn"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a harness, environment, RL trainer, video-prior, or oracle bug (do NOT attach copyrighted game files).
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Subsystem
+      options:
+        - protocol (QaShmSlot / JSON-RPC)
+        - procedural_gyms (8 clean-room chambers)
+        - envs (GoldSrcGymEnv / VectorEnv)
+        - oracle (Taint / Watchdogs / Trace Bisect)
+        - video_priors (IDM / VIP-RayCLIP / Speedrun Filter)
+        - agents (Reward Shaping / Go-Explore / LSTM-PPO)
+        - cli / tooling
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows x64
+        - Linux x64
+        - macOS (Apple Silicon)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: goldsrc-gym & Engine Version
+      placeholder: "v0.1.0 / goldsrc-reborn v0.11.4"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and expected behavior. Never attach copyrighted `.bsp`, `.pak`, `.sav`, or `.mp4` files.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction / Seed / Diagnostic Output
+      render: text
+      placeholder: "Paste `goldsrc-gym doctor` output, seed, or minimal UserCmd trace JSON."

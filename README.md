@@ -1,0 +1,121 @@
+# GoldSrc Gym (`goldsrc-gym`)
+
+[![CI](https://github.com/Orstkhoy/goldsrc-gym/actions/workflows/ci.yml/badge.svg)](https://github.com/Orstkhoy/goldsrc-gym/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
+[![Engine: GoldSrc Reborn](https://img.shields.io/badge/Engine-GoldSrc%20Reborn-orange.svg)](https://github.com/Orstkhoy/goldsrc-reborn)
+
+**`goldsrc-gym`** is a clean-room, MIT-licensed **Embodied Reinforcement Learning Environment, Cross-Modal Playthrough Video Accelerator, and Automated Campaign Bug Oracle** built for [**GoldSrc Reborn**](https://github.com/Orstkhoy/goldsrc-reborn) (Half-Life 1 & Counter-Strike 1.6).
+
+It turns Half-Life's 85-map singleplayer campaign (`c0a0` through `c5a1`) into a high-throughput 3D learning benchmark while simultaneously fuzzing the game engine for physics, entity-script, HUD, and GPU rendering bugs — **shipping zero copyrighted Valve or video assets**.
+
+> **AI Agents & Contributors:** Read [**`AGENTS.md`**](AGENTS.md) and the [**Documentation Hub (`docs/README.md`)**](docs/README.md) first for module DAG rules, ABI lockstep checks, and preflight invariants.
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    subgraph Engine["GoldSrc Reborn Workers (100 Hz Lockstep)"]
+        W1["SHM Ring (QaShmSlot)"]
+        RPC["Localhost JSON-RPC"]
+    end
+
+    subgraph Policy["Self-Learning RL & Video Priors"]
+        OBS["64x36 RayGrid + 160x120 RGB"]
+        RNN["Recurrent PPO (LSTM) + RND/E3B"]
+        VID["Optional VPT IDM + VIP/RayCLIP"]
+        POOL["Go-Explore Frontier Saves"]
+    end
+
+    subgraph Oracle["Upstream Taint Gate & Bug Oracle"]
+        GATE{"Monotonic Taint == 0?"}
+        BISECT["ddmin Trace Bisector"]
+        REPRO["Zero-Asset Bug Bundle"]
+    end
+
+    W1 --> OBS
+    OBS --> GATE
+    GATE -- "Clean (tau = 0)" --> RNN
+    VID -. "Telescoping Phi(s)" .-> RNN
+    GATE -- "Untainted Milestone" --> POOL
+    POOL -- "Restore Frontier" --> RPC
+    RNN -- "step_ticks(4, 0.01s)" --> W1
+    GATE -- "Tainted / Invariant Fail" --> BISECT
+    BISECT --> REPRO
+```
+
+### Key Capabilities
+
+- **Zero-Copy Shared-Memory + JSON-RPC Dual Plane (`protocol/qa_shm_abi.h`):** Lockstep atomic ring buffer (`QaShmSlot`) exchanges `UserCmd` actions, `64x36` 3D RayGrid tensors, `160x120` offscreen RGB frames, and QA counters without touching `goldsrc-reborn`'s `engine_ffi.h` or serializing JSON in the hot loop.
+- **Taint-Gated `Go-Explore` & Reward Shaping (`goldsrc_gym.agents`):** Prevents RL agents from reward-hacking silent engine fallbacks (such as `1.5s` stuck-NPC warps or `15.0s` script timeouts). Taint latches monotonically across `trigger_changelevel` transitions, zeroing intrinsic bonuses and quarantining tainted trajectories before they enter the frontier savestate pool.
+- **8 Built-In Clean-Room Procedural Skill Gyms (`goldsrc_gym.procedural_gyms`):** Train crouch-jumping (`Hull 3`), `func_pushable` crate bridges, delayed button-door relays, ladder climbing, moving trams (`func_tracktrain`), breakable vents, ally scanner escorts, and arena combat immediately after `pip install` — **zero Half-Life files required**.
+- **Cross-Modal Playthrough Video Priors (`goldsrc_gym.video_priors`):** Optional OpenAI `VPT`-style Inverse Dynamics action priors paired with a 128-D `VIP + RayCLIP` latent bridge (`RGB <-> 3D RayGrid`) so headless CPU workers benefit from casual human longplay videos while automatically filtering out bunnyhop/boost speedruns.
+- **Deterministic Two-Layer Bug Oracle & Delta Debugger (`goldsrc_gym.oracle`):** Layer-1 physics/script watchdogs + Layer-2 GPU/HUD invariant counters (emissive crate spikes, missing scoped HUD quads, premature model culling) paired with Zeller's `ddmin` trace bisector to emit minimal, zero-asset GitHub Issue reproduction bundles.
+
+---
+
+## Quickstart (Runs Out-of-the-Box in 10 Seconds)
+
+```bash
+git clone https://github.com/Orstkhoy/goldsrc-gym.git
+cd goldsrc-gym
+pip install -e .
+
+# Optional: install PyTorch + Gymnasium + video decoding extras
+pip install -e ".[rl,video,dev]"
+
+# Verify C/Python SHM ABI, acyclic module DAG, asset hygiene & full test suite
+python3 tools/preflight.py
+
+# Inspect environment health, procedural gyms & vectorized throughput
+goldsrc-gym doctor
+goldsrc-gym list-gyms
+goldsrc-gym bench --workers 16 --steps 4000
+```
+
+### Minimal Python Example
+
+```python
+from goldsrc_gym import GoldSrcVectorEnv, GoExploreFrontierPool, TaintGatedRewardShaper
+
+vec_env = GoldSrcVectorEnv(num_envs=8, gym_id="crouch_jump", seed=42)
+pool = GoExploreFrontierPool(max_entries=512)
+shaper = TaintGatedRewardShaper()
+
+obs = vec_env.reset()
+for step in range(250):
+    actions = vec_env.sample_random_actions()
+    next_obs, ext_rewards, dones, infos = vec_env.step(actions)
+    total_rewards = [
+        shaper.compute(ext_r, info["novelty"], info["phi_prev"], info["phi_next"], info["tainted"], info["newly_tainted"])
+        for ext_r, info in zip(ext_rewards, infos)
+    ]
+    for i, info in enumerate(infos):
+        if info["milestone_reached"]:
+            pool.try_archive(cell_key=info["cell_key"], snapshot_bytes=info["snapshot"], tainted=info["tainted"])
+```
+
+---
+
+## Latest Release (`v0.1.0`)
+
+- Initial public release of the `QaShmSlot` C11/C++20 & Python `mmap` protocol, 8 clean-room procedural Half-Life skill gyms, monotonic taint tracker, Layer-1/Layer-2 deterministic bug watchdogs, `ddmin` trace bisector, `Go-Explore` frontier pool, `VPT + RayCLIP` video-prior modules, and multi-OS CI preflight gates. See [**`CHANGELOG.md`**](CHANGELOG.md) for full details.
+
+---
+
+## Repository Map
+
+| Path | Responsibility |
+| :--- | :--- |
+| [`AGENTS.md`](AGENTS.md) | Authoritative rules for AI agents & human contributors |
+| [`docs/`](docs/README.md) | `"One Fact, One File"` architecture, roadmap & formal subsystem specs |
+| [`protocol/`](protocol/qa_shm_abi.h) | Single-header C11/C++20 `QaShmSlot` binary ABI & JSON-RPC control schema |
+| [`src/goldsrc_gym/`](src/goldsrc_gym/__init__.py) | Acyclic Python SDK (`types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `cli`) |
+| [`tools/`](tools/preflight.py) | `preflight.py`, `check_shm_abi.py` (with native C `offsetof` check), and `bump_version.py` |
+| [`tests/`](tests/) | Deterministic unit & integration test suites (`unittest` & `pytest` compatible) |
+
+## License
+
+Released under the [**MIT License**](LICENSE). Zero Valve, Half-Life, Counter-Strike, or third-party mod assets are included in or distributed with this repository.

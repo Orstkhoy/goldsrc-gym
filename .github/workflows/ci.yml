@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  preflight-and-c-abi:
+    name: Preflight, DAG & Native C-ABI Lockstep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install core package & dev tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Run unified preflight (GCC C-ABI offsetof + DAG + Line Cap + Asset Hygiene + Tests)
+        run: python tools/preflight.py
+
+  cross-platform-matrix:
+    name: Matrix (${{ matrix.os }} · Python ${{ matrix.python-version }})
+    needs: preflight-and-c-abi
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install editable package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Run preflight & pytest suite
+        run: |
+          python tools/preflight.py
+          pytest
+      - name: Smoke-test CLI commands
+        run: |
+          goldsrc-gym doctor
+          goldsrc-gym list-gyms
+          goldsrc-gym verify-abi
+          goldsrc-gym bench --workers 4 --steps 400

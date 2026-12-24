@@ -1,0 +1,167 @@
+"""
+Rank 3 — Deterministic Two-Layer Bug Watchdog Suite.
+
+Layer 1 (Null & GPU): Physics, `PlayerMove`, platform carry, buttons, and NPC scripts.
+Layer 2 (Render & HUD): False HDR emissive crates, missing scoped HUD quads, and model lifecycle.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import numpy as np
+
+from goldsrc_gym.types import (
+    ActionCmd,
+    BugFinding,
+    LocomotionFlags,
+    Observation,
+    OracleTelemetry,
+)
+
+
+@dataclass(slots=True)
+class WatchdogThresholds:
+    max_all_solid_ticks: int = 8
+    max_platform_drift_ups: float = 6.0
+    max_unresponsive_use_streak: int = 50
+    max_non_lamp_emissive_hdr: float = 4.0
+
+
+class BugWatchdogSuite:
+    """Evaluates deterministic Layer-1 and Layer-2 engine invariants per step."""
+
+    def __init__(self, thresholds: WatchdogThresholds | None = None, *, enable_layer2: bool = True) -> None:
+        self.thresholds = thresholds or WatchdogThresholds()
+        self.enable_layer2 = bool(enable_layer2)
+        self._prev_npc_tp = 0
+        self._prev_npc_timeout = 0
+        self._emitted_rules: set[tuple[str, str]] = set()
+
+    def reset(self) -> None:
+        self._prev_npc_tp = 0
+        self._prev_npc_timeout = 0
+        self._emitted_rules.clear()
+
+    def evaluate(
+        self,
+        obs: Observation,
+        telemetry: OracleTelemetry,
+        last_cmd: ActionCmd,
+        active_taint: int,
+    ) -> list[BugFinding]:
+        findings: list[BugFinding] = []
+        pos = (float(obs.origin_g[0]), float(obs.origin_g[1]), float(obs.origin_g[2]))
+        ang = (float(obs.view_angles_deg[0]), float(obs.view_angles_deg[1]))
+
+        def emit(rule_id: str, layer: int, severity: str, summary: str, **details: float | int | str) -> None:
+            dedup_key = (telemetry.map_stem, rule_id)
+            if dedup_key in self._emitted_rules:
+                return
+            self._emitted_rules.add(dedup_key)
+            findings.append(
+                BugFinding(
+                    rule_id=rule_id,
+                    layer=layer,
+                    severity=severity,
+                    summary=summary,
+                    map_stem=telemetry.map_stem,
+                    map_crc32=telemetry.map_crc32,
+                    sim_tick=telemetry.total_sim_ticks,
+                    origin_g=pos,
+                    view_angles_deg=ang,
+                    taint_flags=active_taint,
+                    details=dict(details),
+                )
+            )
+
+        # Layer 1 — Physics, Script & Entity Invariants
+        if not (np.all(np.isfinite(obs.origin_g)) and np.all(np.isfinite(obs.velocity_g))) or telemetry.nan_or_inf_events > 0:
+            emit(
+                "L1_NAN_OR_INF",
+                1,
+                "critical",
+                "Non-finite NaN/Inf state detected in player kinematics or world step",
+                nan_events=telemetry.nan_or_inf_events,
+            )
+
+        if telemetry.npc_script_stuck_tp_count > self._prev_npc_tp:
+            emit(
+                "L1_NPC_SCRIPT_WARP",
+                1,
+                "high",
+                "Scripted NPC triggered silent 1.5s stuck emergency teleport",
+                stuck_teleports=telemetry.npc_script_stuck_tp_count,
+            )
+        self._prev_npc_tp = telemetry.npc_script_stuck_tp_count
+
+        if telemetry.npc_script_timeout_count > self._prev_npc_timeout:
+            emit(
+                "L1_NPC_SCRIPT_TIMEOUT",
+                1,
+                "high",
+                "Scripted sequence hit 15.0s forced timeout fallback",
+                script_timeouts=telemetry.npc_script_timeout_count,
+            )
+        self._prev_npc_timeout = telemetry.npc_script_timeout_count
+
+        if telemetry.all_solid_ticks >= self.thresholds.max_all_solid_ticks:
+            emit(
+                "L1_HULL_ALL_SOLID",
+                1,
+                "high",
+                "Player collision hull wedged in all_solid clipnode geometry",
+                all_solid_ticks=telemetry.all_solid_ticks,
+            )
+
+        on_plat = bool(obs.locomotion_flags & int(LocomotionFlags.ON_MOVING_PLATFORM))
+        no_move_input = abs(last_cmd.forward_move) < 1e-3 and abs(last_cmd.side_move) < 1e-3
+        if on_plat and no_move_input and telemetry.platform_drift_speed_ups > self.thresholds.max_platform_drift_ups:
+            emit(
+                "L1_PLATFORM_SLIP",
+                1,
+                "high",
+                "Player drifted horizontally while standing idle on moving func_tracktrain",
+                drift_ups=round(telemetry.platform_drift_speed_ups, 2),
+            )
+
+        if telemetry.use_attempt_no_effect_streak >= self.thresholds.max_unresponsive_use_streak:
+            emit(
+                "L1_UNRESPONSIVE_USE",
+                1,
+                "medium",
+                "Repeated +use attempts within interaction range caused zero state transitions",
+                use_streak=telemetry.use_attempt_no_effect_streak,
+            )
+
+        # Layer 2 — Render, Material & HUD Invariants
+        if self.enable_layer2:
+            if telemetry.max_non_lamp_emissive_hdr > self.thresholds.max_non_lamp_emissive_hdr:
+                emit(
+                    "L2_FALSE_EMISSIVE_HDR",
+                    2,
+                    "medium",
+                    "Non-lamp prop/crate surface emitted excessive HDR light (e.g. SandCrt* substring match)",
+                    max_emissive_hdr=round(telemetry.max_non_lamp_emissive_hdr, 2),
+                )
+
+            is_scoped = bool(obs.locomotion_flags & int(LocomotionFlags.IS_SCOPED))
+            if is_scoped and telemetry.hud_scope_quads_drawn == 0:
+                emit(
+                    "L2_MISSING_SCOPE_HUD",
+                    2,
+                    "medium",
+                    "Weapon is zoomed/scoped but zero sniper scope sprite quads were rendered",
+                    hud_scope_quads=0,
+                )
+
+            if telemetry.unexpected_vanished_weapons > 0 or telemetry.premature_culled_corpses > 0:
+                emit(
+                    "L2_PREMATURE_MODEL_LOSS",
+                    2,
+                    "medium",
+                    "Dropped weapon or corpse model disappeared prematurely mid-round",
+                    vanished_weapons=telemetry.unexpected_vanished_weapons,
+                    premature_corpses=telemetry.premature_culled_corpses,
+                )
+
+        return findings

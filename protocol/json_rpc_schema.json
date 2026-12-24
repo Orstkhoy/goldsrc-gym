@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GoldSrcGymControlRpc",
+  "description": "Localhost-only (127.0.0.1) newline-delimited JSON-RPC 2.0 control plane for cold engine lifecycle operations.",
+  "type": "object",
+  "required": ["jsonrpc", "id", "method"],
+  "properties": {
+    "jsonrpc": {
+      "type": "string",
+      "const": "2.0"
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "ping",
+        "load_map",
+        "save_slot",
+        "restore_slot",
+        "set_strict_scripts",
+        "export_repro",
+        "shutdown"
+      ]
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "map_stem": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,31}$"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "slot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "strict_scripts": {
+          "type": "boolean"
+        },
+        "output_dir": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new procedural skill gym, RL baseline, video-prior capability, or watchdog rule.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - Procedural Gyms
+        - Engine SHM / RPC Bridge
+        - RL Baselines & Curriculum
+        - Video Priors (VPT / VIP-RayCLIP)
+        - Bug Oracle & Trace Bisection
+        - Documentation / CI
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Problem & Proposed Design
+      description: Explain what problem this solves and how it fits into the acyclic module graph in AGENTS.md.
+    validations:
+      required: true
