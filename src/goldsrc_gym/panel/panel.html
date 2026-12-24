@@ -11,7 +11,7 @@
   --text: #191919; --muted: #666666;
   --accent: #257de0; --accent-soft: #cce3fd; --wall: #8b8b88;
   --brush: #257de0; --person: #f47230;
-  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
+  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d; --bad-text: #b32425; --warn-text: #8a5a00;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -19,7 +19,7 @@
     --page: #111111; --surface: #191919; --sunken: #232323; --line: #333333;
     --text: #efefef; --muted: #9c9c9c;
     --accent: #338ced; --accent-soft: #0f3057; --wall: #7d7d7a;
-    --brush: #338ced; --person: #e76624;
+    --brush: #338ced; --person: #e76624; --bad-text: #ff8a8a; --warn-text: #fbb315;
   }
 }
 * { box-sizing: border-box; } [hidden] { display: none !important; }
@@ -46,10 +46,17 @@ button:hover:not(:disabled) { border-color: var(--accent); } button:disabled { o
 #plan { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; background: var(--sunken); }
 #curve { width: 100%; height: 230px; display: block; }
 .side { display: grid; gap: 16px; align-content: start; }
-.bug { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--line); }
-.bug:first-child { border-top: 0; } .bug h3 { font-size: 14px; margin: 0; } .bug p { margin: 2px 0 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.tabs button { border-radius: 999px; padding: 4px 14px; } .tabs button[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.bug { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 20px; padding: 16px 0; border-top: 1px solid var(--line); }
+.bug:first-child { border-top: 0; } .bug h3 { font-size: 15px; margin: 0; } .bug p { margin: 4px 0 0; }
+.title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; border: 1px solid currentColor; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+.badge.blocker { color: var(--bad-text); } .badge.problem { color: var(--warn-text); }
+.chip { background: var(--sunken); border-radius: 6px; padding: 1px 8px; font: 12px/1.6 ui-monospace, monospace; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; justify-content: end; }
-.actions button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.actions .main { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.meter { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--sunken); vertical-align: middle; margin: 0 8px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); }
 pre { white-space: pre-wrap; background: var(--sunken); padding: 10px; border-radius: 8px; margin: 6px 0 0; font: 12px/1.5 ui-monospace, monospace; }
 @media (max-width: 700px) { .bug { grid-template-columns: minmax(0, 1fr); } .actions { justify-content: start; } }
 .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
@@ -84,7 +91,8 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
   </section>
   <section class="panel" id="inbox-panel" hidden>
     <div class="head"><h2>Bug inbox</h2><span class="muted" id="trust"></span></div>
-    <div id="inbox"></div>
+    <div class="tabs" role="tablist" aria-label="Bugs by verdict" id="tabs"></div>
+    <div id="inbox" role="tabpanel"></div>
   </section>
   <section class="wide">
     <div class="panel map">
@@ -265,23 +273,35 @@ $("plan").onclick = ev => { const r = ev.target.getBoundingClientRect(), x = ev.
 $("curve").onmousemove = ev => { const c = $("curve"), r = c.getBoundingClientRect(), i = c._pick ? c._pick(ev.clientX - r.left) : -1; hover = i; if (i < 0) return; const p = state.run.history[i], t = $("tip"); t.textContent = `${fmt(p.steps)} decisions: ${fmt(p.cells)} places, ${p.maps.toFixed(2)} maps`; t.style.display = "block"; t.style.left = Math.min(ev.clientX + 12, innerWidth - 230) + "px"; t.style.top = ev.clientY - 30 + "px"; paintCurve(); };
 $("curve").onmouseleave = () => { hover = -1; $("tip").style.display = "none"; };
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
-let shownBugs = "";
+let shownBugs = "", bugData = null, tab = "open";
+const TABS = [["open", "To judge", "Nothing to judge right now. New proven bugs appear here by themselves."], ["real", "Real bugs", "No bug marked as real yet."], ["false", "False alarms", "No false alarms."]];
+const ofTab = name => bugData.bugs.filter(b => (b.verdict || "open") === name);
 async function loadBugs() {
-  let data; try { const r = await fetch("/api/bugs"); if (!r.ok) return; data = await r.json(); } catch { return; }
-  const text = JSON.stringify(data); if (text === shownBugs) return; shownBugs = text;
-  const open = data.bugs.filter(b => !b.verdict).length;
-  $("inbox-panel").hidden = false; $("t-bugs").textContent = data.bugs.length; $("t-bugs-note").textContent = open ? `${open} waiting for your verdict` : data.bugs.length ? "all judged" : "none yet";
-  $("trust").textContent = data.judged ? `Trust: ${data.real} of ${data.judged} judged reports were real bugs` : "Tell me which ones are real. That measures how far the bots can be trusted.";
-  if (!data.bugs.length) { $("inbox").replaceChildren(el("p", "No proven bugs yet. Alarms that cannot be repeated are thrown away and never shown here.", "muted")); return; }
-  const post = path => fetch(path, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}}).then(loadBugs);
-  $("inbox").replaceChildren(...data.bugs.map(b => {
-    const row = el("div", undefined, "bug"), left = el("div"), right = el("div", undefined, "actions");
-    left.append(el("h3", `${b.title} on ${b.map}`), el("p", `${b.severity}. ${b.escape}`), el("p", `${b.how}.`), el("p", `Position ${b.at.join(", ")}. Repeated in ${b.replays} replays. Seen ${b.seen === 1 ? "once" : b.seen + " times"}.`, "muted num"));
-    const more = el("details"), draft = el("pre", b.draft); more.append(el("summary", "Issue draft"), draft); left.append(more);
-    for (const [verdict, label] of [["real", "Real bug"], ["false", "False alarm"]]) { const x = el("button", label); x.setAttribute("aria-pressed", b.verdict === verdict); x.onclick = () => post(`/api/bugs/${b.id}/verdict/${b.verdict === verdict ? "open" : verdict}`); right.append(x); }
-    if (data.can_watch) { const x = el("button", "Watch in game"); x.onclick = () => post(`/api/bugs/${b.id}/watch`); right.append(x); }
-    row.append(left, right); return row;
-  }));
+  try { const r = await fetch("/api/bugs"); if (!r.ok) return; bugData = await r.json(); } catch { return; }
+  const text = JSON.stringify(bugData); if (text !== shownBugs) { shownBugs = text; drawBugs(); }
+}
+const post = path => fetch(path, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}}).then(loadBugs);
+function button(label, onclick, cls) { const x = el("button", label, cls); x.onclick = onclick; return x; }
+function drawBugs() {
+  const open = ofTab("open").length, all = bugData.bugs.length;
+  $("inbox-panel").hidden = false; $("t-bugs").textContent = all; $("t-bugs-note").textContent = open ? `${open} waiting for your verdict` : all ? "all judged" : "none yet";
+  const trust = $("trust"), share = bugData.judged ? bugData.real / bugData.judged : 0;
+  if (bugData.judged) { const m = el("span", undefined, "meter"), bar = el("i"); bar.style.width = 100 * share + "%"; m.append(bar); trust.replaceChildren(`Trust: ${bugData.real} of ${bugData.judged} were real`, m, "goal: 9 of 10"); }
+  else trust.textContent = "Your verdicts measure how far the bots can be trusted";
+  $("tabs").replaceChildren(...TABS.map(([name, label]) => { const x = button(`${label} (${ofTab(name).length})`, () => { tab = name; drawBugs(); }); x.setAttribute("role", "tab"); x.setAttribute("aria-selected", tab === name); return x; }));
+  const list = ofTab(tab).sort((a, b) => (a.level !== "blocker") - (b.level !== "blocker") || b.found - a.found);
+  $("inbox").replaceChildren(...(list.length ? list.map(bugRow) : [el("p", TABS.find(t => t[0] === tab)[2], "muted")]));
+}
+function bugRow(b) {
+  const row = el("article", undefined, "bug"), left = el("div"), right = el("div", undefined, "actions"), title = el("div", undefined, "title");
+  title.append(el("span", b.level === "blocker" ? "\u26D4 Blocks the game" : "\u26A0 Problem", "badge " + b.level), el("h3", b.title), el("span", b.map, "chip"));
+  left.append(title, el("p", `${b.how}.`), el("p", `${b.escape} Proven in ${b.replays} replays${b.seen > 1 ? `, seen ${b.seen} times` : ""}.`, "muted num"));
+  const more = el("details"), copy = button("Copy", async () => { await navigator.clipboard.writeText(b.draft); copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1500); });
+  copy.style.marginTop = "8px"; more.style.marginTop = "6px"; more.append(el("summary", `Position and issue draft`), el("p", `Position ${b.at.join(", ")}`, "num"), el("pre", b.draft), copy); left.append(more);
+  if (bugData.can_watch) right.append(button("\u25B6 Watch in game", () => post(`/api/bugs/${b.id}/watch`), b.verdict ? "" : "main"));
+  if (b.verdict) right.append(button("Undo verdict", () => post(`/api/bugs/${b.id}/verdict/open`)));
+  else right.append(button("Real bug", () => post(`/api/bugs/${b.id}/verdict/real`)), button("False alarm", () => post(`/api/bugs/${b.id}/verdict/false`)));
+  row.append(left, right); return row;
 }
 setInterval(loadPlan, 2000); setInterval(loadBugs, 2000); loadBugs(); poll();
 </script>

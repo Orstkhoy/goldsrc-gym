@@ -61,6 +61,11 @@ class BugReport:
         return TITLES.get(self.rule, self.summary)
 
     @property
+    def level(self) -> str:
+        """`blocker` when the game cannot go on, otherwise `problem`."""
+        return "blocker" if self.severity in ("The player cannot continue", "The game stops") else "problem"
+
+    @property
     def seconds(self) -> float:
         return sum(c.step_ticks * c.fixed_dt for c in self.trace)
 

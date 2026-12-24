@@ -202,6 +202,8 @@ class TestInbox(unittest.TestCase):
         self.assertFalse(inbox.judge(a.id, "maybe"))
         self.assertFalse(inbox.judge("../../secrets", "real"))
         json.dumps(inbox.listing())
+        self.assertEqual(inbox.listing()["bugs"][0]["level"], "blocker")
+        self.assertEqual(report(severity="Some players cannot get free").level, "problem")
 
     def test_draft_and_recording_contain_what_is_needed_and_no_local_paths(self) -> None:
         bug = self.store.add(report())

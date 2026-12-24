@@ -35,6 +35,7 @@ class BugInbox:
                     "title": r.title,
                     "map": r.map,
                     "at": [round(v) for v in r.at],
+                    "level": r.level,
                     "severity": r.severity,
                     "escape": r.escape,
                     "how": r.how.replace("`", ""),
