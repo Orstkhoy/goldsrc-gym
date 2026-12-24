@@ -364,6 +364,20 @@ class ProceduralChamberSimulator:
 
         return next_x, drift_ups
 
+    def _visible_obstacle(self) -> tuple[slice, slice] | None:
+        """Ray grid rows and columns that the obstacle covers, or `None` once it is open or behind."""
+        if not self.mechanism_unlocked:
+            return slice(10, 28), slice(20, 44)  # closed door, grate, crate gap or enemy
+        if self.pos[0] > self.obstacle_x:
+            return None
+        if self.spec.requires_crouch_jump:
+            return slice(18, 34), slice(20, 44)  # ledge below the vent opening
+        if self.spec.requires_ladder_climb:
+            return slice(2, 34), slice(28, 36)  # tall narrow ladder
+        if self.spec.requires_tram_ride:
+            return slice(26, 34), slice(12, 52)  # low wide platform edge
+        return None
+
     def _sync_to_shm(
         self,
         *,
@@ -439,11 +453,11 @@ class ProceduralChamberSimulator:
         base_q16 = int(np.clip((dist_to_goal / 1024.0) * 65535.0, 256, 65535))
         obs_q16 = int(np.clip((dist_to_obs / 1024.0) * 65535.0, 128, 65535))
         depth_arr[:, :] = base_q16
-        if not self.mechanism_unlocked:
-            depth_arr[10:28, 20:44] = obs_q16
-            mat_arr[10:28, 20:44] = 0x42
-        else:
-            mat_arr[:, :] = 0x10
+        mat_arr[:, :] = 0x10
+        obstacle = self._visible_obstacle()
+        if obstacle is not None:
+            depth_arr[obstacle] = obs_q16
+            mat_arr[obstacle] = 0x42
         lum_arr[:, :] = 250 if self.faults.inject_emissive_crate_hdr else 112
 
         if self.render_rgb:
@@ -451,8 +465,12 @@ class ProceduralChamberSimulator:
             far_b = int(np.clip(255 - base_q16 // 256, 30, 240))
             rgb_arr[:60, :, :] = (72, 86, far_b)
             rgb_arr[60:, :, :] = (96, 102, far_b // 2)
-            if not self.mechanism_unlocked:
+            if obstacle is not None:
+                rows, cols = obstacle
                 near_r = int(np.clip(255 - obs_q16 // 128, 48, 245))
-                rgb_arr[32:92, 52:108, :] = (near_r, 85, 60)
+                rgb_arr[
+                    rows.start * RGB_H // RAY_H : rows.stop * RGB_H // RAY_H,
+                    cols.start * RGB_W // RAY_W : cols.stop * RGB_W // RAY_W,
+                ] = (near_r, 85, 60)
 
         s.ack_seq = s.req_seq
