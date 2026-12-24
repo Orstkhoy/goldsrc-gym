@@ -22,7 +22,7 @@ from goldsrc_gym.types import (
 )
 
 GSR_QA_SHM_MAGIC = 0x4753514153484D31
-GSR_QA_SHM_ABI_VERSION = 1
+GSR_QA_SHM_ABI_VERSION = 2
 EXPECTED_SLOT_SIZE = 67136
 
 EXPECTED_BLOCK_OFFSETS: dict[str, int] = {
@@ -61,7 +61,7 @@ class QaShmSlot(ctypes.LittleEndianStructure):
         ("weapon_select", ctypes.c_uint8),
         ("reset_requested", ctypes.c_uint8),
         ("strict_scripts", ctypes.c_uint8),
-        ("reserved_cmd", ctypes.c_uint8),
+        ("skip_view", ctypes.c_uint8),
         ("reserved_act", ctypes.c_uint32 * 3),
         # 3. Fair Policy Proprioception & Audio Tokens [96 .. 223]
         ("origin_g", ctypes.c_float * 3),
@@ -95,7 +95,9 @@ class QaShmSlot(ctypes.LittleEndianStructure):
         ("unexpected_vanished_weapons", ctypes.c_uint32),
         ("premature_culled_corpses", ctypes.c_uint32),
         ("map_crc32", ctypes.c_uint32),
-        ("reserved_oracle", ctypes.c_uint32 * 10),
+        ("interaction_count", ctypes.c_uint32),
+        ("items_taken_count", ctypes.c_uint32),
+        ("reserved_oracle", ctypes.c_uint32 * 8),
         # 5. Cache-Aligned Sensory Tensors [320 .. 67135]
         ("ray_depth_q16", (ctypes.c_uint16 * RAY_W) * RAY_H),
         ("ray_mat_entity", (ctypes.c_uint8 * RAY_W) * RAY_H),
@@ -193,6 +195,8 @@ class SharedMemorySlotBuffer:
             active_dropped_weapon_models=int(self.slot.active_dropped_weapon_models),
             unexpected_vanished_weapons=int(self.slot.unexpected_vanished_weapons),
             premature_culled_corpses=int(self.slot.premature_culled_corpses),
+            interaction_count=int(self.slot.interaction_count),
+            items_taken_count=int(self.slot.items_taken_count),
         )
 
     def close(self) -> None:

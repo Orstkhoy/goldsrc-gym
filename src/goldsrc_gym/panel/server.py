@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
+from goldsrc_gym.panel.inbox import BugInbox
 from goldsrc_gym.protocol.shm_named import NamedSharedMemorySlot
 
 PAGE = pathlib.Path(__file__).with_name("panel.html")
@@ -52,6 +53,7 @@ class RunWatcher:
         self._run_file: pathlib.Path | None = None
         self._run: dict[str, Any] = {}
         self._views: list[_EngineView] = []
+        self._segments: list[str] = []
         self._live: list[dict[str, Any]] = []
         self._plans: dict[str, dict[str, set[tuple[int, int]]]] = {}
         self._closing = threading.Event()
@@ -75,7 +77,7 @@ class RunWatcher:
     def _detach(self) -> None:
         for view in self._views:
             view.close()
-        self._views, self._live = [], []
+        self._views, self._live, self._segments = [], [], []
 
     def sample(self) -> None:
         files = sorted(self.runs_dir.glob("run_*.json"), key=lambda p: p.name, reverse=True)
@@ -93,6 +95,9 @@ class RunWatcher:
             if not self._is_active():
                 self._detach()
                 return
+            if run["segments"] != self._segments:  # a bug hunt starts new engines for every map
+                self._detach()
+                self._segments = list(run["segments"])
             if not self._views:
                 try:
                     for segment in run["segments"]:
@@ -184,8 +189,9 @@ class PanelServer(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, watcher: RunWatcher, port: int = 8765) -> None:
+    def __init__(self, watcher: RunWatcher, port: int = 8765, *, inbox: BugInbox | None = None) -> None:
         self.watcher = watcher
+        self.inbox = inbox
         super().__init__(("127.0.0.1", port), _Handler)
 
     @property
@@ -226,6 +232,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(200, self.server.watcher.state())
         elif self.path.startswith("/api/plan/"):
             self._json(200, self.server.watcher.plan(self.path.removeprefix("/api/plan/")))
+        elif self.path == "/api/bugs" and self.server.inbox is not None:
+            self._json(200, self.server.inbox.listing())
         else:
             self._json(404, {"error": "not found"})
 
@@ -234,5 +242,16 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._trusted() or self.headers.get("X-GoldSrc-Panel") != "1":
             self._json(403, {"error": "refused"})
             return
-        ok = self.path.startswith("/api/control/") and self.server.watcher.request(self.path.removeprefix("/api/control/"))
+        ok = self._act(self.path.split("/")[1:])
         self._json(200 if ok else 409, {"ok": ok})
+
+    def _act(self, parts: list[str]) -> bool:
+        inbox = self.server.inbox
+        match parts:
+            case ["api", "control", action]:
+                return self.server.watcher.request(action)
+            case ["api", "bugs", bug_id, "watch"] if inbox is not None:
+                return inbox.watch(bug_id)
+            case ["api", "bugs", bug_id, "verdict", verdict] if inbox is not None:
+                return inbox.judge(bug_id, verdict)
+        return False

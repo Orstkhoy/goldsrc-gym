@@ -110,6 +110,17 @@ While it runs, `goldsrc-gym panel` opens a control panel in your browser. It sho
 
 This trains for a million decisions, then compares the policy with random input and with a scripted explorer that never learns. Game files are only read from your installation.
 
+### Finding Engine Bugs
+
+```bash
+goldsrc-gym hunt --engine-bin path/to/gsr_qa_worker --game-dir "path/to/Half-Life" --minutes 60
+goldsrc-gym panel --game-bin path/to/goldsrc_reborn --game-dir "path/to/Half-Life"
+```
+
+The bots play every single-player map in turn. An alarm only becomes a report if it happens again in 3 of 3 replays from a fresh start. Reports are shortened, merged with known ones, and wait in the panel's inbox for your verdict. "Watch in game" plays the recording in the normal game window and then hands you control. `goldsrc-gym check-bugs` replays all stored bugs on another engine build.
+
+So far the bots notice players stuck in solid geometry, crashes, freezes and invalid numbers.
+
 ### Minimal Python Example
 
 ```python

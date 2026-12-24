@@ -15,7 +15,7 @@ The worker program must keep running and answer `req_seq`. The normal
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import logging
 import os
@@ -106,6 +106,15 @@ class EngineWorkerConfig:
     step_timeout_s: float = 10.0
     max_restart_attempts: int = 3
     trailing_cmd_history: int = 64
+
+
+@dataclass(slots=True)
+class ReplayOutcome:
+    """How far a replay got. `crash` is set when the engine died or froze on the way."""
+
+    arrived: bool = False
+    steps: int = 0
+    crash: BugFinding | None = None
 
 
 class EngineWorkerHandle:
@@ -223,6 +232,7 @@ class EngineWorkerHandle:
         if seed is not None:
             self.set_seed(seed)
         self.cmd_ring.clear()
+        self.shm.buffer.slot.skip_view = 0
         self.shm.buffer.slot.episode_seed = self._seed
         self.shm.buffer.slot.reset_requested = 1
         # A cold reset reloads the map, so it gets the startup limit.
@@ -325,6 +335,22 @@ class EngineWorkerHandle:
         self.begin_step(action)
         return self.finish_step()
 
+    def send_replayed(self, cmd: ActionCmd, *, last: bool) -> None:
+        self.shm.buffer.slot.skip_view = 0 if last else 1
+        self._send(cmd, self.config.step_timeout_s)
+
+    def replayed(self) -> bool:
+        """Whether the last `send_replayed` was carried out. Raises when the engine died or hangs."""
+        slot = self.shm.buffer.slot
+        if int(slot.ack_seq) >= self._pending_seq:
+            slot.skip_view = 0
+            return True
+        if not self.is_running:
+            raise RuntimeError("Worker process exited during a replay")
+        if time.perf_counter() > self._pending_deadline:
+            raise TimeoutError("Worker process hangs during a replay")
+        return False
+
     def _disabled_step(self) -> tuple[Observation, float, bool, dict[str, Any]]:
         tel = self.shm.buffer.read_oracle_telemetry()
         return self.shm.buffer.read_observation(), 0.0, True, {
@@ -410,6 +436,8 @@ class EngineWorkerHandle:
             "tainted": is_tainted,
             "newly_tainted": newly_tainted,
             "taint_flags": active_mask,
+            "interactions": tel.interaction_count,
+            "items": tel.items_taken_count,
             "findings": findings,
             "trailing_trace": list(self.cmd_ring) if findings else [],
             "snapshot": b"",
@@ -481,6 +509,49 @@ class EngineWorkerPool:
             _LOG.warning("Engine worker %d crashed during its first reset: %s", idx, finding.summary)
         self._raise_if_all_disabled()
         return [obs[w.worker_idx] for w in self.workers]
+
+    def replay(
+        self,
+        traces: Sequence[Sequence[ActionCmd] | None],
+        on_step: Callable[[int, int, EngineWorkerHandle], bool] | None = None,
+    ) -> tuple[list[Observation], list[ReplayOutcome]]:
+        """
+        Replay one recorded trace per worker, right after `reset()`. `None` leaves that worker alone.
+
+        Equal inputs give equal episodes, so this returns to a recorded position without savestates.
+        The view is only computed at the end. `on_step(worker index, step, worker)` can end a replay
+        early by returning True.
+        """
+        outcomes = [ReplayOutcome(arrived=not trace and w.disabled_reason is None) for w, trace in zip(self.workers, traces)]
+        active = [i for i, w in enumerate(self.workers) if traces[i] and w.disabled_reason is None]
+        for i in active:
+            self.workers[i].send_replayed(traces[i][0], last=len(traces[i]) == 1)
+        while active:
+            waiting = []
+            for i in active:
+                worker, trace, outcome = self.workers[i], traces[i], outcomes[i]
+                assert trace is not None
+                try:
+                    if not worker.replayed():
+                        waiting.append(i)
+                        continue
+                except (RuntimeError, TimeoutError) as exc:
+                    outcome.crash = worker.crash_finding(exc)
+                    worker.recover()
+                    continue
+                stop = on_step is not None and on_step(i, outcome.steps, worker)
+                outcome.steps += 1
+                if stop or outcome.steps == len(trace):
+                    outcome.arrived = outcome.steps == len(trace)
+                    continue
+                worker.send_replayed(trace[outcome.steps], last=outcome.steps == len(trace) - 1)
+                waiting.append(i)
+            active = waiting
+        self._raise_if_all_disabled()
+        for worker, trace, outcome in zip(self.workers, traces, outcomes):
+            if trace and outcome.arrived:
+                worker.taint_tracker.update(worker.shm.buffer.read_oracle_telemetry())
+        return [w.shm.buffer.read_observation() for w in self.workers], outcomes
 
     def _raise_if_all_disabled(self) -> None:
         if len(self.disabled_workers) == self.num_envs:

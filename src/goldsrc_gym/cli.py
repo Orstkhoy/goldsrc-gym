@@ -14,9 +14,13 @@ import time
 import webbrowser
 import numpy as np
 
+from goldsrc_gym.agents.bug_hunt import hunt, single_player_maps
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
+from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_player
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
+from goldsrc_gym.envs.bug_lab import REPLAYS, BugLab
+from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
 from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
@@ -176,9 +180,9 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
     env = CampaignEnv(pool, episode_steps=args.episode_steps, live=live)
     print("[INFO] Watch it live with: goldsrc-gym panel", flush=True)
 
-    def score(status: str, label: str, choose: ppo.Chooser) -> float:
+    def score(status: str, label: str, choose: Chooser) -> float:
         live.publish(status=status)
-        episodes = ppo.play(env, choose, rounds=args.eval_rounds)
+        episodes = play(env, choose, rounds=args.eval_rounds)
         if live.stop_requested:
             return 0.0
         places = [e.cells for e in episodes]
@@ -194,9 +198,9 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
         if args.steps == 0 and policy is None:
             print(f"[ERROR] No trained policy at {policy_path}", file=sys.stderr)
             return 1
-        baselines = {"random input": score("random baseline", "random input", ppo.random_player(args.seed + 1))}
+        baselines = {"random input": score("random baseline", "random input", random_player(args.seed + 1))}
         live.publish(baselines=baselines)
-        baselines["scripted explorer"] = score("scripted baseline", "scripted explorer", ppo.scripted_player(args.seed + 1))
+        baselines["scripted explorer"] = score("scripted baseline", "scripted explorer", scripted_player(args.seed + 1))
         live.publish(baselines=baselines)
         if live.stop_requested:
             print("[INFO] Stopped before training. Nothing was saved.")
@@ -231,12 +235,71 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_panel(port: int, open_browser: bool) -> int:
-    from goldsrc_gym.panel import PanelServer, RunWatcher
+def _cmd_hunt(args: argparse.Namespace) -> int:
+    game_dir = pathlib.Path(args.game_dir)
+    maps = [m.strip() for m in args.maps.split(",")] if args.maps else single_player_maps(game_dir)
+    if not maps:
+        print(f"[ERROR] No single-player maps found in {game_dir}", file=sys.stderr)
+        return 1
+    store = BugStore(pathlib.Path(args.bugs_dir) if args.bugs_dir else None)
+    config = EngineWorkerConfig(engine_binary=pathlib.Path(args.engine_bin), game_dir=game_dir)
+    policy = None
+    if args.policy:
+        if not is_torch_available():
+            print('[ERROR] --policy needs PyTorch: pip install "goldsrc-gym[rl]"', file=sys.stderr)
+            return 1
+        from goldsrc_gym.agents import campaign_ppo as ppo
+
+        trained = ppo.load_policy(pathlib.Path(args.policy))
+        policy = lambda seed: ppo.policy_player(trained, seed)  # noqa: E731
+    live = LiveRun([], map=maps[0], kind="hunt")
+    print(f"[HUNT] {len(maps)} maps, {args.workers} engines, {args.minutes:g} minutes. Bugs go to {store.folder}", flush=True)
+    try:
+        result = hunt(
+            config, maps, store, seconds=args.minutes * 60, workers=args.workers, seed=args.seed,
+            policy=policy, live=live, say=lambda text: print(text, flush=True),
+        )
+    finally:
+        live.close()
+    print(
+        f"[HUNT] {result.maps_played} maps played, {result.game_seconds / 3600:.1f} hours of game time, "
+        f"{result.alarms} alarms: {len(result.new_bugs)} new bugs, {result.known_again} known bugs seen again, "
+        f"{len(result.discarded)} thrown away, {len(result.failed_maps)} maps failed"
+    )
+    return 0
+
+
+def _cmd_check_bugs(args: argparse.Namespace) -> int:
+    """Replay every stored bug on an engine build. Shows what is still broken, and what is fixed."""
+    store = BugStore(pathlib.Path(args.bugs_dir) if args.bugs_dir else None)
+    failures = 0
+    for report in store.all():
+        config = EngineWorkerConfig(
+            engine_binary=pathlib.Path(args.engine_bin), game_dir=pathlib.Path(args.game_dir), initial_map=report.start_map
+        )
+        pool = EngineWorkerPool(REPLAYS, config)
+        try:
+            hits = BugLab(pool).replay([report.trace] * REPLAYS, report.rule)
+        finally:
+            pool.close()
+        count = sum(h is not None and report.same_bug(h.rule, h.map, h.at) for h in hits)
+        failures += count != REPLAYS
+        print(f"[CHECK] {report.id}: happened in {count} of {REPLAYS} replays", flush=True)
+    print(f"[CHECK] {failures} of the stored bugs did not happen every time")
+    return 1 if failures else 0
+
+
+def _cmd_panel(port: int, open_browser: bool, game_bin: str | None, game_dir: str | None) -> int:
+    from goldsrc_gym.panel import BugInbox, PanelServer, RunWatcher
 
     watcher = RunWatcher()
+    inbox = BugInbox(
+        BugStore(),
+        game_bin=pathlib.Path(game_bin).resolve() if game_bin else None,
+        game_dir=pathlib.Path(game_dir) if game_dir else None,
+    )
     try:
-        server = PanelServer(watcher, port)
+        server = PanelServer(watcher, port, inbox=inbox)
     except OSError as exc:
         print(f"[ERROR] Port {port} cannot be used ({exc}). Try another one with --port.", file=sys.stderr)
         return 1
@@ -378,8 +441,22 @@ def main(argv: list[str] | None = None) -> int:
     p_camp.add_argument("--resume", action="store_true", help="Continue training the existing policy file")
     p_camp.add_argument("--seed", type=int, default=0)
 
+    p_hunt = sub.add_parser("hunt", help="Let debug bots look for engine bugs and prove what they find")
+    p_check = sub.add_parser("check-bugs", help="Replay every stored bug on an engine build")
+    for p in (p_hunt, p_check):
+        p.add_argument("--engine-bin", required=True, help="Path to gsr_qa_worker")
+        p.add_argument("--game-dir", required=True, help="Your Half-Life folder")
+        p.add_argument("--bugs-dir", default=None, help="Where bug reports are kept (default: the local cache folder)")
+    p_hunt.add_argument("--maps", default=None, help="Comma-separated map names (default: all single-player maps)")
+    p_hunt.add_argument("--minutes", type=float, default=60.0)
+    p_hunt.add_argument("--workers", type=int, default=16)
+    p_hunt.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
+    p_hunt.add_argument("--seed", type=int, default=0)
+
     p_panel = sub.add_parser("panel", help="Open the control panel for a running campaign training")
     p_panel.add_argument("--port", type=int, default=8765)
+    p_panel.add_argument("--game-bin", default=None, help="Path to goldsrc_reborn, to watch bugs in the game window")
+    p_panel.add_argument("--game-dir", default=None, help="Your Half-Life folder, needed with --game-bin")
     p_panel.add_argument("--no-browser", action="store_true", help="Only print the address")
 
     p_priors = sub.add_parser("train-priors", help="Fit cross-modal RayCLIP + VPT Inverse Dynamics priors")
@@ -413,7 +490,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "campaign":
         return _cmd_campaign(args)
     if args.command == "panel":
-        return _cmd_panel(args.port, not args.no_browser)
+        return _cmd_panel(args.port, not args.no_browser, args.game_bin, args.game_dir)
+    if args.command == "hunt":
+        return _cmd_hunt(args)
+    if args.command == "check-bugs":
+        return _cmd_check_bugs(args)
     if args.command == "train-priors":
         return _cmd_train_priors(args.episodes_per_gym, args.out, args.seed)
     if args.command == "eval":

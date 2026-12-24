@@ -105,8 +105,8 @@ class CampaignEnv:
         self.step_ticks = int(step_ticks)
         self.rewards = rewards or CampaignRewards()
         self.finished: list[EpisodeStats] = []
-        # First finding of each kind per map, with every action since the cold start
-        self.findings: dict[tuple[str, str], tuple[BugFinding, list[ActionCmd]]] = {}
+        # First finding of each kind per place, with every action since the cold start
+        self.findings: dict[tuple[str, str, tuple[int, ...]], tuple[BugFinding, list[ActionCmd]]] = {}
         self._players: list[_Player] = []
         self._steps = 0
 
@@ -134,7 +134,8 @@ class CampaignEnv:
         for i, info in enumerate(infos):
             player = self._players[i]
             for finding in info["findings"]:
-                self.findings.setdefault((finding.map_stem, finding.rule_id), (finding, list(player.trace)))
+                place = tuple(int(v // 128) if np.isfinite(v) else 0 for v in finding.origin_g)
+                self.findings.setdefault((finding.map_stem, finding.rule_id, place), (finding, list(player.trace)))
             if info.get("worker_disabled"):
                 continue
             # The pool has already restarted a finished worker, so look at its last state instead

@@ -22,7 +22,7 @@
     --brush: #338ced; --person: #e76624;
   }
 }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
 body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
 main { max-width: 1500px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
 h1 { font-size: 18px; margin: 0; } h2 { font-size: 14px; margin: 0; }
@@ -46,6 +46,12 @@ button:hover:not(:disabled) { border-color: var(--accent); } button:disabled { o
 #plan { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; background: var(--sunken); }
 #curve { width: 100%; height: 230px; display: block; }
 .side { display: grid; gap: 16px; align-content: start; }
+.bug { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.bug:first-child { border-top: 0; } .bug h3 { font-size: 14px; margin: 0; } .bug p { margin: 2px 0 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; justify-content: end; }
+.actions button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+pre { white-space: pre-wrap; background: var(--sunken); padding: 10px; border-radius: 8px; margin: 6px 0 0; font: 12px/1.5 ui-monospace, monospace; }
+@media (max-width: 700px) { .bug { grid-template-columns: minmax(0, 1fr); } .actions { justify-content: start; } }
 .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
 .engine { text-align: left; padding: 10px; border-radius: 12px; display: grid; gap: 8px; }
 .engine[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -70,11 +76,15 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
     <button id="stop" disabled>Stop and save</button>
   </header>
   <section class="tiles" aria-label="Summary">
-    <div class="panel tile"><span class="muted">Training progress</span><b class="num" id="t-steps">0</b><span class="muted" id="t-total"></span><div class="progress"><i id="bar" style="width:0"></i></div></div>
+    <div class="panel tile"><span class="muted" id="t-steps-label">Training progress</span><b class="num" id="t-steps">0</b><span class="muted" id="t-total"></span><div class="progress"><i id="bar" style="width:0"></i></div></div>
     <div class="panel tile"><span class="muted">Places per episode</span><b class="num" id="t-places">0</b><span class="muted" id="t-compare"></span></div>
-    <div class="panel tile"><span class="muted">Speed</span><b class="num" id="t-speed">0</b><span class="muted">decisions per second</span></div>
+    <div class="panel tile" id="speed-tile"><span class="muted">Speed</span><b class="num" id="t-speed">0</b><span class="muted">decisions per second</span></div>
     <div class="panel tile"><span class="muted">Engines running</span><b class="num" id="t-engines">0</b><span class="muted" id="t-crashes"></span></div>
-    <div class="panel tile"><span class="muted">Bugs noticed</span><b class="num" id="t-bugs">0</b><span class="muted">different kinds per map</span></div>
+    <div class="panel tile"><span class="muted">Proven bugs</span><b class="num" id="t-bugs">0</b><span class="muted" id="t-bugs-note">in the inbox</span></div>
+  </section>
+  <section class="panel" id="inbox-panel" hidden>
+    <div class="head"><h2>Bug inbox</h2><span class="muted" id="trust"></span></div>
+    <div id="inbox"></div>
   </section>
   <section class="wide">
     <div class="panel map">
@@ -88,7 +98,7 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
         <canvas id="big" width="32" height="18" style="image-rendering:pixelated" role="img" aria-label="What the selected engine sees"></canvas>
         <dl class="facts num" id="facts"></dl>
       </div>
-      <div class="panel">
+      <div class="panel" id="curve-panel">
         <div class="head"><h2>Is it learning?</h2><span class="muted">places visited per episode</span></div>
         <canvas id="curve" role="img" aria-label="Places visited per episode over training"></canvas>
         <details><summary>Show as table</summary><div style="max-height:200px;overflow:auto"><table class="num" id="table"></table></div></details>
@@ -96,7 +106,6 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
     </div>
   </section>
   <section><div class="head"><h2>Engines</h2><span class="muted">Bright is near, dark is far</span></div><div class="engines" id="engines"></div></section>
-  <section class="panel" id="bugs-panel" hidden><h2 style="margin-bottom:8px">Engine bugs noticed in this run</h2><ul id="bugs"></ul></section>
 </main>
 <div id="tip"></div>
 <script>
@@ -106,8 +115,7 @@ const css = name => getComputedStyle(document.documentElement).getPropertyValue(
 const fmt = n => Math.round(n).toLocaleString("en-US");
 let state = null, selected = 0, plan = {walls: [], visited: []}, planMap = "", hits = [], hover = -1;
 
-const NAMES = {starting: "Starting", "random baseline": "Measuring random input", "scripted baseline": "Measuring the scripted explorer", training: "Training", "final test": "Final test", paused: "Paused", finished: "Finished"};
-const RULES = {L1_HULL_ALL_SOLID: "Player stuck in solid geometry", L1_ENGINE_WORKER_CRASH: "Engine crashed or froze", L1_NAN_OR_INF: "Invalid numbers in the player state"};
+const NAMES = {starting: "Starting", "random baseline": "Measuring random input", "scripted baseline": "Measuring the scripted explorer", training: "Training", "final test": "Final test", paused: "Paused", finished: "Finished", hunting: "Hunting for bugs", "lab: checking": "Lab: checking an alarm", "lab: trying to escape": "Lab: trying to get free", "lab: shortening": "Lab: shortening the recording", "lab: checking the short version": "Lab: checking the short recording"};
 
 function describe(a) {
   const out = [];
@@ -225,8 +233,13 @@ function draw() {
   $("t-steps").textContent = total ? Math.floor(100 * run.steps / total) + "%" : "0%"; $("t-total").textContent = `${fmt(run.steps)} of ${fmt(total)} decisions`; $("bar").style.width = (total ? 100 * run.steps / total : 0) + "%";
   $("t-places").textContent = last ? fmt(last.cells) : "..."; $("t-compare").textContent = base["random input"] ? `random input reaches ${fmt(base["random input"])}` : "average of the latest episodes";
   $("t-speed").textContent = last ? fmt(last.steps_per_s) : "..."; $("t-engines").textContent = state.live.length - engines.filter(e => e.disabled).length; $("t-crashes").textContent = crashes === 1 ? "1 crash, restarted" : crashes + " crashes";
-  $("t-bugs").textContent = (run.bugs || []).length; $("bugs-panel").hidden = !(run.bugs || []).length;
-  $("bugs").replaceChildren(...(run.bugs || []).map(b => { const li = document.createElement("li"); li.textContent = `${RULES[b.rule] || b.summary} on ${b.map} at ${b.at.join(", ")}`; return li; }));
+  const hunting = run.kind === "hunt";
+  $("curve-panel").hidden = $("speed-tile").hidden = hunting; $("stop").textContent = hunting ? "Stop" : "Stop and save"; $("t-steps-label").textContent = hunting ? "Maps played" : "Training progress";
+  if (hunting) {
+    $("t-steps").textContent = fmt(run.maps_played || 0); $("bar").style.width = Math.min(100, 100 * (run.maps_played || 0) / (run.maps_total || 1)) + "%";
+    $("t-total").textContent = `${fmt(run.maps_total || 0)} maps in the list, ${fmt((run.seconds_left || 0) / 60)} minutes left`;
+    const e = engines; $("t-places").textContent = e.length ? fmt(e.reduce((n, x) => n + x.places, 0) / e.length) : "..."; $("t-compare").textContent = "average of the engines right now";
+  }
   if (state.live.length) {
     selected = Math.min(selected, state.live.length - 1);
     const e = state.live[selected], info = engines[selected];
@@ -235,6 +248,7 @@ function draw() {
     paintView($("big"), e); paintPlan(); cards(state.live, engines);
     facts([["Doing", describe(e.action)], ["State", condition(e, info)[1]], ["Places", info ? fmt(info.places) : "0"], ["Maps", info ? info.maps.join(", ") : e.map], ["Health", e.health], ["Speed", e.speed + " units per second"], ["Position", `${e.x}, ${e.y}, ${e.z}`]]);
   }
+  if (hunting) return;
   paintCurve();
   $("table").innerHTML = "<tr><th>Decisions</th><th>Places</th><th>Maps</th></tr>" + (run.history || []).map(p => `<tr><td>${fmt(p.steps)}</td><td>${fmt(p.cells)}</td><td>${p.maps.toFixed(2)}</td></tr>`).join("");
 }
@@ -246,11 +260,30 @@ async function poll() {
 }
 const control = action => fetch("/api/control/" + action, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}});
 $("pause").onclick = () => control(state.run.status === "paused" ? "resume" : "pause");
-$("stop").onclick = () => { if (confirm("Stop this training? What it has learned so far is saved.")) control("stop"); };
+$("stop").onclick = () => { if (confirm(state.run.kind === "hunt" ? "Stop this bug hunt? Bugs that are already in the inbox stay." : "Stop this training? What it has learned so far is saved.")) control("stop"); };
 $("plan").onclick = ev => { const r = ev.target.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, near = hits.map(([a, b, i]) => [Math.hypot(a - x, b - y), i]).sort((a, b) => a[0] - b[0])[0]; if (near && near[0] < 22) { selected = near[1]; draw(); } };
 $("curve").onmousemove = ev => { const c = $("curve"), r = c.getBoundingClientRect(), i = c._pick ? c._pick(ev.clientX - r.left) : -1; hover = i; if (i < 0) return; const p = state.run.history[i], t = $("tip"); t.textContent = `${fmt(p.steps)} decisions: ${fmt(p.cells)} places, ${p.maps.toFixed(2)} maps`; t.style.display = "block"; t.style.left = Math.min(ev.clientX + 12, innerWidth - 230) + "px"; t.style.top = ev.clientY - 30 + "px"; paintCurve(); };
 $("curve").onmouseleave = () => { hover = -1; $("tip").style.display = "none"; };
-setInterval(loadPlan, 2000); poll();
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+let shownBugs = "";
+async function loadBugs() {
+  let data; try { const r = await fetch("/api/bugs"); if (!r.ok) return; data = await r.json(); } catch { return; }
+  const text = JSON.stringify(data); if (text === shownBugs) return; shownBugs = text;
+  const open = data.bugs.filter(b => !b.verdict).length;
+  $("inbox-panel").hidden = false; $("t-bugs").textContent = data.bugs.length; $("t-bugs-note").textContent = open ? `${open} waiting for your verdict` : data.bugs.length ? "all judged" : "none yet";
+  $("trust").textContent = data.judged ? `Trust: ${data.real} of ${data.judged} judged reports were real bugs` : "Tell me which ones are real. That measures how far the bots can be trusted.";
+  if (!data.bugs.length) { $("inbox").replaceChildren(el("p", "No proven bugs yet. Alarms that cannot be repeated are thrown away and never shown here.", "muted")); return; }
+  const post = path => fetch(path, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}}).then(loadBugs);
+  $("inbox").replaceChildren(...data.bugs.map(b => {
+    const row = el("div", undefined, "bug"), left = el("div"), right = el("div", undefined, "actions");
+    left.append(el("h3", `${b.title} on ${b.map}`), el("p", `${b.severity}. ${b.escape}`), el("p", `${b.how}.`), el("p", `Position ${b.at.join(", ")}. Repeated in ${b.replays} replays. Seen ${b.seen === 1 ? "once" : b.seen + " times"}.`, "muted num"));
+    const more = el("details"), draft = el("pre", b.draft); more.append(el("summary", "Issue draft"), draft); left.append(more);
+    for (const [verdict, label] of [["real", "Real bug"], ["false", "False alarm"]]) { const x = el("button", label); x.setAttribute("aria-pressed", b.verdict === verdict); x.onclick = () => post(`/api/bugs/${b.id}/verdict/${b.verdict === verdict ? "open" : verdict}`); right.append(x); }
+    if (data.can_watch) { const x = el("button", "Watch in game"); x.onclick = () => post(`/api/bugs/${b.id}/watch`); right.append(x); }
+    row.append(left, right); return row;
+  }));
+}
+setInterval(loadPlan, 2000); setInterval(loadBugs, 2000); loadBugs(); poll();
 </script>
 </body>
 </html>
