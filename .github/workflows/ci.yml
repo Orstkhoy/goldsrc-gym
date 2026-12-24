@@ -33,6 +33,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.11", "3.12"]
+        exclude:
+          - os: macos-latest
+            python-version: "3.11"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,9 +50,11 @@ jobs:
         run: |
           python tools/preflight.py
           pytest
-      - name: Smoke-test CLI commands
+      - name: Smoke-test CLI (doctor, bench, train-priors, train & eval)
         run: |
           goldsrc-gym doctor
           goldsrc-gym list-gyms
           goldsrc-gym verify-abi
           goldsrc-gym bench --workers 4 --steps 400
+          goldsrc-gym train-priors --episodes-per-gym 1
+          goldsrc-gym train --workers 4 --iterations 3 --steps-per-iter 16

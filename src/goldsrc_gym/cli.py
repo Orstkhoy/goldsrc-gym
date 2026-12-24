@@ -1,5 +1,6 @@
 """
-Rank 7 — `goldsrc-gym` Command-Line Interface (`doctor`, `list-gyms`, `verify-abi`, `bench`, `ingest-video`).
+Rank 7 — `goldsrc-gym` Command-Line Interface:
+  `doctor`, `list-gyms`, `verify-abi`, `bench`, `train`, `train-priors`, `eval`, `ingest-video`.
 """
 
 from __future__ import annotations
@@ -13,21 +14,30 @@ import time
 import numpy as np
 
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
+from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig, evaluate_checkpoint
+from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
-from goldsrc_gym.procedural_gyms.specs import list_procedural_gyms
+from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool
+from goldsrc_gym.procedural_gyms.specs import PROCEDURAL_GYM_SPECS, list_procedural_gyms
 from goldsrc_gym.protocol.shm_layout import (
     EXPECTED_BLOCK_OFFSETS,
     EXPECTED_SLOT_SIZE,
     QaShmSlot,
 )
+from goldsrc_gym.types import ActionCmd, Observation
 from goldsrc_gym.video_priors.ingest_longplay import default_video_cache_dir, encode_frames_to_cache
+from goldsrc_gym.video_priors.train_priors import fit_video_priors_from_transitions
+
+
+def _default_cache_root() -> pathlib.Path:
+    return pathlib.Path.home() / ".cache" / "goldsrc-gym"
 
 
 def _cmd_doctor() -> int:
     print("GoldSrc Gym Environment Diagnostics")
     print(f"  Python          : {platform.python_version()} ({platform.system()} {platform.machine()})")
     print(f"  NumPy           : {np.__version__}")
-    print(f"  PyTorch (opt)   : {'installed' if is_torch_available() else 'not installed (pip install .[rl])'}")
+    print(f"  PyTorch (opt)   : {'installed' if is_torch_available() else 'not installed (NumPy Recurrent-PPO active)'}")
     print(f"  QaShmSlot Size  : {ctypes.sizeof(QaShmSlot)} bytes (expected {EXPECTED_SLOT_SIZE})")
     print(f"  Video Cache Dir : {default_video_cache_dir()}")
     print(f"  Procedural Gyms : {len(list_procedural_gyms())} clean-room chambers ready")
@@ -76,6 +86,100 @@ def _cmd_bench(workers: int, steps: int, gym_id: str) -> int:
     return 0
 
 
+def _cmd_train(args: argparse.Namespace) -> int:
+    ckpt_out = (
+        pathlib.Path(args.checkpoint_out).expanduser().resolve()
+        if args.checkpoint_out
+        else (_default_cache_root() / "checkpoints" / f"{args.gym}_policy.npz")
+    )
+    repro_dir = (
+        pathlib.Path(args.repro_dir).expanduser().resolve()
+        if args.repro_dir
+        else (_default_cache_root() / "repro_bundles")
+    )
+
+    if args.engine_bin:
+        wcfg = EngineWorkerConfig(
+            engine_binary=pathlib.Path(args.engine_bin),
+            game_dir=pathlib.Path(args.game_dir) if args.game_dir else None,
+            initial_map=args.map_stem,
+            rhi_backend=args.rhi_backend,
+            headless=True,
+            strict_scripts=True,
+        )
+        vec: GoldSrcVectorEnv | EngineWorkerPool = EngineWorkerPool(args.workers, wcfg, seed=args.seed)
+    else:
+        vec = GoldSrcVectorEnv(num_envs=args.workers, gym_id=args.gym, seed=args.seed)
+
+    try:
+        tcfg = TrainerConfig(
+            iterations=args.iterations,
+            steps_per_iter=args.steps_per_iter,
+            learning_rate=args.lr,
+            seed=args.seed,
+            video_latents_npz=pathlib.Path(args.video_latents) if args.video_latents else None,
+            priors_npz=pathlib.Path(args.priors) if args.priors else None,
+            checkpoint_out=ckpt_out,
+            repro_dir=repro_dir,
+        )
+        trainer = CampaignRLTrainer(vec, tcfg)
+        summary = trainer.train()
+        print(
+            f"[TRAIN] iters={summary.iterations_completed} total_steps={summary.total_agent_steps} "
+            f"reward_first={summary.mean_extrinsic_reward_first:.3f} -> reward_last={summary.mean_extrinsic_reward_last:.3f} "
+            f"frontier_cells={summary.frontier_cells_archived} bugs={len(summary.bugs_discovered)} "
+            f"ckpt={summary.checkpoint_path}"
+        )
+    finally:
+        vec.close()
+    return 0
+
+
+def _cmd_train_priors(episodes_per_gym: int, out_path: str | None, seed: int) -> int:
+    prev_list: list[Observation] = []
+    act_list: list[ActionCmd] = []
+    next_list: list[Observation] = []
+
+    for gym_idx, gym_id in enumerate(PROCEDURAL_GYM_SPECS):
+        env = GoldSrcGymEnv(gym_id=gym_id, seed=seed + gym_idx * 31, render_rgb=True)
+        try:
+            for ep in range(max(1, episodes_per_gym)):
+                obs, _ = env.reset(seed=seed + gym_idx * 100 + ep)
+                for _ in range(16):
+                    act = env.sample_random_action()
+                    nxt, _, done, _ = env.step(act)
+                    prev_list.append(obs)
+                    act_list.append(act)
+                    next_list.append(nxt)
+                    obs = nxt
+                    if done:
+                        break
+        finally:
+            env.close()
+
+    priors = fit_video_priors_from_transitions(prev_list, act_list, next_list, seed=seed)
+    dest = (
+        pathlib.Path(out_path).expanduser().resolve()
+        if out_path
+        else (_default_cache_root() / "priors" / "vpt_rayclip_priors.npz")
+    )
+    saved = priors.save_npz(dest)
+    print(
+        f"[PRIORS] transitions={len(prev_list)} mean_ray_rgb_cosine={priors.mean_alignment_cosine:.3f} "
+        f"saved={saved}"
+    )
+    return 0
+
+
+def _cmd_eval(checkpoint: str, gym_id: str, episodes: int, seed: int) -> int:
+    res = evaluate_checkpoint(pathlib.Path(checkpoint), gym_id=gym_id, episodes=episodes, seed=seed)
+    print(
+        f"[EVAL] gym={res['gym_id']} episodes={res['episodes']} "
+        f"mean_reward={res['mean_reward']:.3f} goals_cleared={res['goals_cleared']}"
+    )
+    return 0
+
+
 def _cmd_ingest_video(video_path: str, stride: int, cache_dir: str | None) -> int:
     src = pathlib.Path(video_path).expanduser().resolve()
     if not src.exists():
@@ -119,6 +223,33 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--steps", type=int, default=2000)
     p_bench.add_argument("--gym", default="crouch_jump")
 
+    p_train = sub.add_parser("train", help="Train Recurrent PPO + RND/E3B + Taint-Gated Go-Explore policy")
+    p_train.add_argument("--gym", default="crouch_jump")
+    p_train.add_argument("--workers", type=int, default=4)
+    p_train.add_argument("--iterations", type=int, default=8)
+    p_train.add_argument("--steps-per-iter", type=int, default=32)
+    p_train.add_argument("--lr", type=float, default=0.015)
+    p_train.add_argument("--seed", type=int, default=2026)
+    p_train.add_argument("--checkpoint-out", default=None)
+    p_train.add_argument("--repro-dir", default=None)
+    p_train.add_argument("--video-latents", default=None)
+    p_train.add_argument("--priors", default=None)
+    p_train.add_argument("--engine-bin", default=None, help="Optional path to live goldsrc_reborn binary")
+    p_train.add_argument("--game-dir", default=None, help="Optional path to local Half-Life/valve directory")
+    p_train.add_argument("--map-stem", default="c0a0")
+    p_train.add_argument("--rhi-backend", default="null")
+
+    p_priors = sub.add_parser("train-priors", help="Fit cross-modal RayCLIP + VPT Inverse Dynamics priors")
+    p_priors.add_argument("--episodes-per-gym", type=int, default=2)
+    p_priors.add_argument("--out", default=None)
+    p_priors.add_argument("--seed", type=int, default=2026)
+
+    p_eval = sub.add_parser("eval", help="Evaluate a saved policy .npz checkpoint")
+    p_eval.add_argument("checkpoint", help="Path to saved policy .npz")
+    p_eval.add_argument("--gym", default="crouch_jump")
+    p_eval.add_argument("--episodes", type=int, default=4)
+    p_eval.add_argument("--seed", type=int, default=2026)
+
     p_vid = sub.add_parser("ingest-video", help="Decode casual longplay MP4 into untracked ~/.cache/goldsrc-gym/videos/")
     p_vid.add_argument("video_path", help="Local path to casual playthrough .mp4")
     p_vid.add_argument("--stride", type=int, default=4)
@@ -133,6 +264,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_verify_abi()
     if args.command == "bench":
         return _cmd_bench(args.workers, args.steps, args.gym)
+    if args.command == "train":
+        return _cmd_train(args)
+    if args.command == "train-priors":
+        return _cmd_train_priors(args.episodes_per_gym, args.out, args.seed)
+    if args.command == "eval":
+        return _cmd_eval(args.checkpoint, args.gym, args.episodes, args.seed)
     if args.command == "ingest-video":
         return _cmd_ingest_video(args.video_path, args.stride, args.cache_dir)
     return 1

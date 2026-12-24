@@ -446,8 +446,11 @@ class ProceduralChamberSimulator:
 
         if self.render_rgb:
             rgb_arr = np.ctypeslib.as_array(s.rgb_160x120)
-            rgb_arr[:, :, 0] = lum_arr[0, 0]
-            rgb_arr[:, :, 1] = 140 if self.mechanism_unlocked else 85
-            rgb_arr[:, :, 2] = int(np.clip(255 - base_q16 // 256, 30, 240))
+            far_b = int(np.clip(255 - base_q16 // 256, 30, 240))
+            rgb_arr[:60, :, :] = (72, 86, far_b)
+            rgb_arr[60:, :, :] = (96, 102, far_b // 2)
+            if not self.mechanism_unlocked:
+                near_r = int(np.clip(255 - obs_q16 // 128, 48, 245))
+                rgb_arr[32:92, 52:108, :] = (near_r, 85, 60)
 
         s.ack_seq = s.req_seq

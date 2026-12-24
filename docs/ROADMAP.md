@@ -18,7 +18,7 @@
   1. Split `world_simulation.cpp` (`1,346L` → `< 950L` + `world_sim_npcs.cpp`), expose `npc_script_stuck_tp` / `npc_script_timeout` counters + `sv_strict_scripts 0/1`.
   2. Complete bit-exact `GSR_SAVE_V1` round-trip state parity (`spread_rng_`, `has_longjump`, `multisources_`, `pending_transition_`).
   3. Land default-off `--qa-shm` / `--qa-rpc` `QaHarness` with `64x36` CPU RayGrid and optional `160x120` offscreen RHI downsample.
-- Add `EngineWorkerProcessPool` in `goldsrc_gym.envs` to supervise, crash-recover, and recycle 64+ live `goldsrc_reborn` worker processes automatically.
+- Connect `EngineWorkerPool` (`goldsrc_gym.envs`, shipped in `v0.1.1`) directly to live `goldsrc_reborn --qa-shm` builds across 64+ parallel campaign workers.
 
 ### `v0.3.0` — Pre-Trained Procedural Checkpoints, PufferLib Cython Fast-Path & Full `c0a0`–`c2a4` Benchmarks
 - Train and publish clean-room MIT baseline weights pre-trained exclusively on the 8 procedural BSP30 skill gyms (safe `safetensors` format).
@@ -36,4 +36,5 @@
 
 | Version | Highlights |
 | :--- | :--- |
+| **`v0.1.1`** | Cross-process `NamedSharedMemorySlot`, crash-recovering `EngineWorkerPool` (`L1_ENGINE_WORKER_CRASH` + auto-respawn), taint-frozen `RndE3bCuriosity` (RND + Sherman-Morrison `E3B`), `RecurrentRolloutBuffer` (`GAE`), end-to-end `CampaignRLTrainer`, self-supervised `VPT + RayCLIP` prior trainer, and `goldsrc-gym train` / `train-priors` / `eval` CLI. |
 | **`v0.1.0`** | Clean-room foundation: `67,136`-byte cache-aligned `QaShmSlot` C11/C++20 & Python `mmap` ABI, localhost JSON-RPC schema/client, 8 deterministic procedural Half-Life skill gyms, `GoldSrcGymEnv` & `GoldSrcVectorEnv`, monotonic taint tracker, Layer-1/2 bug watchdogs, `ddmin` trace bisector, zero-asset issue exporter, taint-gated `Go-Explore` pool, `VPT + RayCLIP` video-prior pipeline, and multi-OS CI preflight gates. |

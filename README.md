@@ -73,6 +73,10 @@ python3 tools/preflight.py
 goldsrc-gym doctor
 goldsrc-gym list-gyms
 goldsrc-gym bench --workers 16 --steps 4000
+
+# Fit cross-modal RayCLIP + VPT priors and train a Taint-Gated Recurrent PPO agent
+goldsrc-gym train-priors --episodes-per-gym 2
+goldsrc-gym train --gym crouch_jump --workers 4 --iterations 8 --steps-per-iter 32
 ```
 
 ### Minimal Python Example
@@ -99,9 +103,9 @@ for step in range(250):
 
 ---
 
-## Latest Release (`v0.1.0`)
+## Latest Release (`v0.1.1`)
 
-- Initial public release of the `QaShmSlot` C11/C++20 & Python `mmap` protocol, 8 clean-room procedural Half-Life skill gyms, monotonic taint tracker, Layer-1/Layer-2 deterministic bug watchdogs, `ddmin` trace bisector, `Go-Explore` frontier pool, `VPT + RayCLIP` video-prior modules, and multi-OS CI preflight gates. See [**`CHANGELOG.md`**](CHANGELOG.md) for full details.
+- Shipped the full self-learning & worker supervision foundation: cross-process `NamedSharedMemorySlot`, crash-recovering `EngineWorkerPool` (`L1_ENGINE_WORKER_CRASH` capture + auto-respawn), `RndE3bCuriosity` (Random Network Distillation + $O(d^2)$ Sherman-Morrison `E3B`), `CampaignRLTrainer` (Recurrent Clipped-PPO + `GAE` + `Go-Explore` frontier resets + `ddmin` bug export), self-supervised `VPT + RayCLIP` `train-priors`, and `goldsrc-gym train` / `eval` CLI commands. See [**`CHANGELOG.md`**](CHANGELOG.md) for full history.
 
 ---
 
