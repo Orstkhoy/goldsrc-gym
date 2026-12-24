@@ -36,7 +36,7 @@ MOCK = textwrap.dedent(
     s = shm.buffer.slot
     s.map_stem = b"c1a0"
     s.slot_flags = int(SlotFlags.HAS_RAYGRID | SlotFlags.WORKER_READY)
-    steps, deadline = 0, time.perf_counter() + 30.0
+    steps, resets, deadline = 0, 0, time.perf_counter() + 30.0
     while time.perf_counter() < deadline:
         if int(s.req_seq) == int(s.ack_seq):
             time.sleep(0.0002)
@@ -53,6 +53,12 @@ MOCK = textwrap.dedent(
                 (state / f"step{steps}_{me}").touch()
                 while len(list(state.glob(f"step{steps}_*"))) < peers and time.perf_counter() < deadline:
                     time.sleep(0.001)
+        else:
+            resets += 1
+            if "dies-on-reset" in opts and count == 1 and resets == int(opts["dies-on-reset"]):
+                sys.exit(134)
+        if "one-step-episodes" in opts and int(s.reset_requested) == 0:
+            s.slot_flags = int(s.slot_flags) | int(SlotFlags.EPISODE_DONE)
         s.total_sim_ticks = steps
         s.ack_seq = s.req_seq
     """
@@ -100,6 +106,15 @@ class TestWorkerPoolSupervision(unittest.TestCase):
         _, _, _, infos = pool.step([ActionCmd()])
         self.assertEqual(infos[0]["findings"], [])
         self.assertEqual(pool.disabled_workers, [])
+
+    def test_crash_while_resetting_is_reported(self) -> None:
+        pool = self._pool(1, "--one-step-episodes=1", "--dies-on-reset=2")
+        pool.reset()
+        _, _, _, infos = pool.step([ActionCmd()])
+        self.assertEqual([f.rule_id for f in infos[0]["findings"]], ["L1_ENGINE_WORKER_CRASH"])
+        self.assertEqual(infos[0]["findings"][0].details["exit_code"], 134)
+        _, _, _, infos = pool.step([ActionCmd()])
+        self.assertEqual(infos[0]["findings"], [])
 
     def test_worker_that_cannot_restart_is_disabled_and_training_continues(self) -> None:
         pool = self._pool(2, "--dies-for-good=w1")

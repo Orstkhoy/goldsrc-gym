@@ -256,6 +256,26 @@ class EngineWorkerHandle:
         self.begin_reset(seed=seed)
         return self.finish_reset()
 
+    def crash_finding(self, exc: Exception) -> BugFinding:
+        """Describe a crash or hang from the last state the worker shared. Call before `recover()`."""
+        self.crash_count += 1
+        last_obs = self.shm.buffer.read_observation()
+        last_tel = self.shm.buffer.read_oracle_telemetry()
+        exit_code = self.proc.poll() if self.proc is not None else -1
+        return BugFinding(
+            rule_id="L1_ENGINE_WORKER_CRASH",
+            layer=1,
+            severity="critical",
+            summary=f"Engine worker crash or lockstep hang ({exc})",
+            map_stem=last_tel.map_stem,
+            map_crc32=last_tel.map_crc32,
+            sim_tick=last_tel.total_sim_ticks,
+            origin_g=(float(last_obs.origin_g[0]), float(last_obs.origin_g[1]), float(last_obs.origin_g[2])),
+            view_angles_deg=(float(last_obs.view_angles_deg[0]), float(last_obs.view_angles_deg[1])),
+            taint_flags=int(TaintFlags.NAN_OR_INF_STATE),
+            details={"exit_code": int(exit_code if exit_code is not None else -1), "crash_count": self.crash_count},
+        )
+
     def recover(self) -> Observation:
         """
         Restart after a crash and return the first observation of the new episode.
@@ -337,23 +357,9 @@ class EngineWorkerHandle:
             if self.proc.poll() is not None and self.proc.returncode != 0:
                 raise RuntimeError(f"Worker process crashed after step with code {self.proc.returncode}")
         except (TimeoutError, RuntimeError) as exc:
-            self.crash_count += 1
-            last_obs = self.shm.buffer.read_observation()
+            crash_finding = self.crash_finding(exc)
             last_tel = self.shm.buffer.read_oracle_telemetry()
             exit_code = self.proc.poll() if self.proc is not None else -1
-            crash_finding = BugFinding(
-                rule_id="L1_ENGINE_WORKER_CRASH",
-                layer=1,
-                severity="critical",
-                summary=f"Engine worker crash or lockstep hang ({exc})",
-                map_stem=last_tel.map_stem,
-                map_crc32=last_tel.map_crc32,
-                sim_tick=last_tel.total_sim_ticks,
-                origin_g=(float(last_obs.origin_g[0]), float(last_obs.origin_g[1]), float(last_obs.origin_g[2])),
-                view_angles_deg=(float(last_obs.view_angles_deg[0]), float(last_obs.view_angles_deg[1])),
-                taint_flags=int(TaintFlags.NAN_OR_INF_STATE),
-                details={"exit_code": int(exit_code if exit_code is not None else -1), "crash_count": self.crash_count},
-            )
             crash_trace = list(self.cmd_ring)
             # Kept out of the finding, because exported reports must not contain local paths.
             output = "" if self._output is None else (
@@ -444,18 +450,19 @@ class EngineWorkerPool:
     def disabled_workers(self) -> list[int]:
         return [w.worker_idx for w in self.workers if w.disabled_reason is not None]
 
-    def _reset_workers(self, workers: list[EngineWorkerHandle]) -> dict[int, Observation]:
-        """Reset running workers at the same time, restarting any that crash while doing so."""
+    def _reset_workers(self, workers: list[EngineWorkerHandle]) -> tuple[dict[int, Observation], dict[int, BugFinding]]:
+        """Reset running workers at the same time. Restarts those that crash and returns the findings."""
         for w in workers:
             w.begin_reset()
         out: dict[int, Observation] = {}
+        crashes: dict[int, BugFinding] = {}
         for w in workers:
             try:
                 out[w.worker_idx], _ = w.finish_reset()
-            except (RuntimeError, TimeoutError):
-                w.crash_count += 1
+            except (RuntimeError, TimeoutError) as exc:
+                crashes[w.worker_idx] = w.crash_finding(exc)
                 out[w.worker_idx] = w.recover()
-        return out
+        return out, crashes
 
     def reset(self, *, seed: int | None = None) -> list[Observation]:
         """Start missing workers and reset all of them. A worker that cannot start at all raises."""
@@ -468,7 +475,9 @@ class EngineWorkerPool:
             w.launch()
         for w in fresh:
             w.wait_ready()
-        obs = self._reset_workers(self.workers)
+        obs, crashes = self._reset_workers(self.workers)
+        for idx, finding in crashes.items():
+            _LOG.warning("Engine worker %d crashed during its first reset: %s", idx, finding.summary)
         self._raise_if_all_disabled()
         return [obs[w.worker_idx] for w in self.workers]
 
@@ -506,8 +515,11 @@ class EngineWorkerPool:
             dones[idx] = done
             infos.append(info)
 
-        for idx, obs in self._reset_workers(to_reset).items():
+        reset_obs, crashes = self._reset_workers(to_reset)
+        for idx, obs in reset_obs.items():
             next_obs[idx] = obs
+        for idx, finding in crashes.items():
+            infos[idx]["findings"].append(finding)
         self._raise_if_all_disabled()
 
         return next_obs, rewards, dones, infos
