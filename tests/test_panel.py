@@ -83,6 +83,18 @@ class TestPanel(unittest.TestCase):
         self.watcher.sample()
         self.assertEqual(len(self.watcher.maps()), 1)
 
+    def test_floor_and_ceiling_are_not_drawn_as_walls(self) -> None:
+        # A bot 64 units above the floor in a large hall, whose walls are 1000 units away
+        slopes = -(np.arange(18) + 0.5 - 9) / 18 * 60.0
+        for pitch in (-20.0, -9.0, 0.0, 9.0, 20.0):
+            down = np.radians(np.maximum(-(slopes - pitch), 0.01))
+            depth = np.minimum(1000.0, 64.0 / np.sin(down))[:, None].repeat(32, axis=1)
+            atlas = Atlas(self.dir / f"maps{pitch}")
+            atlas.extend("c1a0", (0.0, 0.0, 0.0), 0.0, pitch, depth, np.ones((18, 32), dtype=np.uint8))
+            walls = np.array(atlas.plan("c1a0")["walls"]).reshape(-1, 3)[:, :2] * 16.0
+            self.assertGreater(len(walls), 0, pitch)
+            self.assertGreater(np.hypot(*walls.T).min(), 950.0, pitch)
+
     def test_two_programs_saving_the_same_map_are_merged(self) -> None:
         view, kind = np.full((1, 32), 100.0), np.ones((1, 32), dtype=np.uint8)
         hunt, training = Atlas(self.dir / "maps"), Atlas(self.dir / "maps")
@@ -153,6 +165,7 @@ class TestPanel(unittest.TestCase):
         newer = LiveRun([], runs_dir=self.dir, map="c1a1")
         newer.path = newer.path.with_name("run_9999999999_1.json")
         newer.close()
+        self.live.publish()  # both started in the same second and share a file name
         self.watcher.sample()
         self.assertEqual(self.watcher.state()["run"]["map"], "c1a0")
 

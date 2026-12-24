@@ -164,11 +164,10 @@ class CampaignEnv:
 
     @staticmethod
     def _draw(atlas: Atlas, stem: str, obs: Observation) -> None:
-        row = slice(obs.ray_depth_q16.shape[0] // 2, obs.ray_depth_q16.shape[0] // 2 + 1)
-        depth = obs.ray_depth_q16[row, ::2].astype(np.float32) * (4096.0 / 65535.0)
+        depth = obs.ray_depth_q16[::2, ::2].astype(np.float32) * (4096.0 / 65535.0)
         x, y, z = (float(v) for v in obs.origin_g)
         yaw, pitch = (float(v) for v in obs.view_angles_deg)
-        atlas.extend(stem, (x, y, z), yaw, pitch, depth, obs.ray_mat_entity[row, ::2] & 0x0F)
+        atlas.extend(stem, (x, y, z), yaw, pitch, depth, obs.ray_mat_entity[::2, ::2] & 0x0F)
 
     def _report(self, live: LiveRun) -> None:
         live.tick(

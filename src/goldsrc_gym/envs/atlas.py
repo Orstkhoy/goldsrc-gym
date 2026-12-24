@@ -22,7 +22,8 @@ PLACE_UNITS = 32
 FLOOR_UNITS = 160.0
 WALL_RANGE = 1200.0
 FOV_X_DEG = 90.0
-MAX_PITCH_DEG = 12.0
+FOV_Y_DEG = 60.0
+MAX_SLOPE_DEG = 2.0  # steeper rays hit the floor or the ceiling before a wall
 SAVE_EVERY_S = 10.0
 _NAME = re.compile(r"^[a-z0-9_-]{1,31}$")
 
@@ -84,8 +85,11 @@ class Atlas:
         before = len(plan.walls) + len(plan.visited)
         floor = int(z // FLOOR_UNITS)
         plan.visited.add((int(x // PLACE_UNITS), int(y // PLACE_UNITS), floor))
-        if abs(pitch) <= MAX_PITCH_DEG:
-            row = depth.shape[0] // 2
+        # Use the row that looks level, whatever way the player looks. Positive pitch looks down, row 0 is the top.
+        rows = depth.shape[0]
+        slopes = -pitch - ((np.arange(rows) + 0.5) / rows - 0.5) * FOV_Y_DEG
+        row = int(np.argmin(np.abs(slopes)))
+        if abs(slopes[row]) <= MAX_SLOPE_DEG:
             columns = np.arange(depth.shape[1])
             angle = np.radians(yaw + FOV_X_DEG * (0.5 - (columns + 0.5) / depth.shape[1]))
             hit = (kind[row] == 1) & (depth[row] < WALL_RANGE)
