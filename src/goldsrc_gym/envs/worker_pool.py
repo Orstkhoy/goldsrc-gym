@@ -1,11 +1,15 @@
 """
 Rank 4 — Live `EngineWorkerPool` Subprocess Supervisor & Crash-Fuzzing Harness.
 
-Launches and supervises `N` external `goldsrc_reborn` worker processes over
-named POSIX/Win32 shared memory (`--qa-shm`) + localhost JSON-RPC (`--qa-rpc`)
-with `shell=False`. If a worker crashes (`ASan`/`UBSan`/segfault) or deadlocks,
-emits a `L1_ENGINE_WORKER_CRASH` `BugFinding` with the trailing `ActionCmd`
-ring buffer and automatically respawns the worker so training continues!
+Launches and supervises `N` external engine QA worker processes over named
+POSIX/Win32 shared memory (`--qa-shm`) + localhost JSON-RPC (`--qa-rpc`) with
+`shell=False`. All workers step at the same time. If one crashes
+(`ASan`/`UBSan`/segfault) or deadlocks, the pool emits a `L1_ENGINE_WORKER_CRASH`
+`BugFinding` with the trailing `ActionCmd` ring buffer and restarts it. A worker
+that cannot be restarted is disabled, and the others carry on.
+
+The worker program must keep running and answer `req_seq`. The normal
+`goldsrc_reborn` game does not: without a window it runs one frame and exits.
 """
 
 from __future__ import annotations
@@ -13,9 +17,11 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+import logging
 import os
 import pathlib
 import subprocess
+import threading
 import time
 from typing import Any
 import uuid
@@ -27,22 +33,78 @@ from goldsrc_gym.protocol.rpc_client import QaRpcClient
 from goldsrc_gym.protocol.shm_named import NamedSharedMemorySlot
 from goldsrc_gym.types import ActionCmd, BugFinding, ButtonMask, Observation, SlotFlags, TaintFlags
 
+_LOG = logging.getLogger(__name__)
+_OUTPUT_TAIL_BYTES = 16 * 1024
+
+
+def split_game_dir(game_dir: pathlib.Path) -> tuple[pathlib.Path, str]:
+    """
+    Split a local game folder into the engine's `(--base, --game)` pair.
+
+    Accepts the mod folder (`.../Half-Life/valve`) or the installation folder that contains `valve/`.
+    """
+    resolved = pathlib.Path(game_dir).expanduser().resolve()
+    if (resolved / "valve").is_dir():
+        return resolved, "valve"
+    return resolved.parent, resolved.name
+
+
+class _OutputDrain:
+    """Reads a worker's output in the background so a full pipe never blocks it. Keeps only the tail."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self._tail = bytearray()
+        self._lock = threading.Lock()
+        self._thread = threading.Thread(target=self._run, name="gsr-worker-output", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            while chunk := self._stream.read(65536):
+                with self._lock:
+                    self._tail += chunk
+                    del self._tail[:-_OUTPUT_TAIL_BYTES]
+        except (OSError, ValueError):
+            pass
+
+    def text(self) -> str:
+        with self._lock:
+            return bytes(self._tail).decode("utf-8", errors="replace")
+
+    def finish(self, timeout_s: float = 1.0) -> str:
+        """Wait for the output of an exited worker to be read completely, then return the tail."""
+        self._thread.join(timeout_s)
+        return self.text()
+
+    def close(self) -> None:
+        self._thread.join(1.0)
+        # A child of the worker may still hold the pipe. Closing it during a read could block.
+        if not self._thread.is_alive():
+            self._stream.close()
+
 
 @dataclass(slots=True)
 class EngineWorkerConfig:
-    """Configuration for spawning external `goldsrc_reborn` QA/RL worker processes."""
+    """
+    Configuration for spawning external QA/RL engine worker processes.
+
+    `game_dir` is a mod folder such as `.../Half-Life/valve`, or the folder that contains `valve/`.
+    Timeouts leave room for map loads, which take over a second and also happen inside a step
+    when the player crosses a `trigger_changelevel`.
+    """
 
     engine_binary: pathlib.Path | None = None
     custom_command: list[str] | None = None
     game_dir: pathlib.Path | None = None
     initial_map: str = "c0a0"
     rhi_backend: str = "null"
-    headless: bool = True
     strict_scripts: bool = True
     enable_layer2_watchdogs: bool = True
     base_rpc_port: int = 27120
-    startup_timeout_s: float = 5.0
-    step_timeout_s: float = 2.0
+    startup_timeout_s: float = 30.0
+    step_timeout_s: float = 10.0
+    max_restart_attempts: int = 3
     trailing_cmd_history: int = 64
 
 
@@ -64,7 +126,17 @@ class EngineWorkerHandle:
         self.watchdogs = BugWatchdogSuite(enable_layer2=config.enable_layer2_watchdogs)
         self.cmd_ring: deque[ActionCmd] = deque(maxlen=max(8, config.trailing_cmd_history))
         self.crash_count: int = 0
+        self.disabled_reason: str | None = None
+        self._output: _OutputDrain | None = None
         self._visited_cells: set[int] = set()
+        self._pending_cmd: ActionCmd | None = None
+        self._pending_seq: int = 0
+        self._pending_deadline: float = 0.0
+        self._pending_error: Exception | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
 
     def _build_argv(self) -> list[str]:
         if self.config.custom_command is not None:
@@ -83,67 +155,93 @@ class EngineWorkerHandle:
                 f"--map={self.config.initial_map}",
             ]
         )
-        if self.config.headless:
-            argv.append("--headless")
         if self.config.game_dir is not None:
-            gdir = pathlib.Path(self.config.game_dir).expanduser().resolve()
-            argv.append(f"--game={gdir}")
+            base, mod = split_game_dir(self.config.game_dir)
+            argv.extend([f"--base={base}", f"--game={mod}"])
         return argv
 
-    def start(self) -> None:
+    def set_seed(self, seed: int) -> None:
+        self._seed = int(seed)
+        self._rng = np.random.default_rng(self._seed)
+
+    def launch(self) -> None:
+        """Start the process without waiting for it. Follow with `wait_ready()`."""
         self.stop(unlink_shm=False)
         self.shm.buffer.slot.req_seq = 0
         self.shm.buffer.slot.ack_seq = 0
         self.shm.buffer.slot.slot_flags = int(SlotFlags.HAS_RAYGRID)
 
-        argv = self._build_argv()
         self.proc = subprocess.Popen(
-            argv,
+            self._build_argv(),
             shell=False,
+            bufsize=0,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
+        self._output = _OutputDrain(self.proc.stdout)
         self.rpc = QaRpcClient(host="127.0.0.1", port=self.rpc_port, timeout_s=self.config.startup_timeout_s)
 
+    def wait_ready(self) -> None:
+        assert self.proc is not None and self._output is not None
         deadline = time.perf_counter() + self.config.startup_timeout_s
         while time.perf_counter() < deadline:
             if self.proc.poll() is not None:
-                out = self.proc.stdout.read().decode("utf-8", errors="replace") if self.proc.stdout else ""
-                raise RuntimeError(f"Engine worker exited during startup (code {self.proc.returncode}): {out[:400]}")
+                out = self._output.finish()
+                hint = (
+                    " It exited normally without serving any step: is this a QA worker build, not the normal game?"
+                    if self.proc.returncode == 0
+                    else ""
+                )
+                raise RuntimeError(
+                    f"Engine worker exited during startup (code {self.proc.returncode}).{hint} Output: {out[-400:]}"
+                )
             if self.shm.buffer.slot.slot_flags & int(SlotFlags.WORKER_READY):
                 return
             time.sleep(0.01)
         raise TimeoutError(f"Engine worker {self.worker_idx} did not set WORKER_READY within {self.config.startup_timeout_s}s")
 
-    def reset(self, *, seed: int | None = None, map_stem: str | None = None) -> tuple[Observation, dict[str, Any]]:
-        if seed is not None:
-            self._seed = int(seed)
-            self._rng = np.random.default_rng(self._seed)
-        if self.proc is None or self.proc.poll() is not None:
-            self.start()
+    def start(self) -> None:
+        self.launch()
+        self.wait_ready()
 
-        target_map = map_stem or self.config.initial_map
+    def _send(self, cmd: ActionCmd, timeout_s: float) -> None:
+        self._pending_seq = self.shm.buffer.write_action(cmd, strict_scripts=self.config.strict_scripts)
+        self._pending_deadline = time.perf_counter() + timeout_s
+
+    def _wait_ack(self) -> None:
+        # The clock starts at `_send`, so waiting for one slow worker never extends another one's limit.
+        self.shm.wait_for_ack(
+            self._pending_seq,
+            timeout_s=self._pending_deadline - time.perf_counter(),
+            proc=self.proc,
+        )
+
+    def begin_reset(self, *, seed: int | None = None) -> None:
+        """Ask a running worker for a cold reset without waiting for it."""
+        if seed is not None:
+            self.set_seed(seed)
         self.cmd_ring.clear()
         self.shm.buffer.slot.episode_seed = self._seed
         self.shm.buffer.slot.reset_requested = 1
+        # A cold reset reloads the map, so it gets the startup limit.
+        self._send(ActionCmd(step_ticks=1), self.config.startup_timeout_s)
+
+    def finish_reset(self) -> tuple[Observation, dict[str, Any]]:
         try:
-            self.shm.step_lockstep(
-                ActionCmd(step_ticks=1),
-                strict_scripts=self.config.strict_scripts,
-                timeout_s=self.config.step_timeout_s,
-                proc=self.proc,
-            )
+            self._wait_ack()
         finally:
             self.shm.buffer.slot.reset_requested = 0
 
         obs = self.shm.buffer.read_observation()
         tel = self.shm.buffer.read_oracle_telemetry()
-        self.taint_tracker.on_cold_reset(tel.map_stem or target_map)
+        map_stem = tel.map_stem or self.config.initial_map
+        self.taint_tracker.on_cold_reset(map_stem)
         self.watchdogs.reset()
         self._visited_cells = {tel.spatial_cell_hash}
         return obs, {
-            "map_stem": tel.map_stem or target_map,
+            "map_stem": map_stem,
+            "episode_seed": self._seed,
             "tainted": False,
             "newly_tainted": False,
             "taint_flags": 0,
@@ -151,6 +249,31 @@ class EngineWorkerHandle:
             "findings": [],
             "trailing_trace": [],
         }
+
+    def reset(self, *, seed: int | None = None) -> tuple[Observation, dict[str, Any]]:
+        if not self.is_running:
+            self.start()
+        self.begin_reset(seed=seed)
+        return self.finish_reset()
+
+    def recover(self) -> Observation:
+        """
+        Restart after a crash and return the first observation of the new episode.
+
+        Disables the worker, and returns its last observation, when every attempt fails.
+        """
+        last_error: Exception | None = None
+        for _ in range(max(1, self.config.max_restart_attempts)):
+            try:
+                self.start()
+                obs, _ = self.reset()
+                return obs
+            except (OSError, RuntimeError, TimeoutError) as exc:
+                last_error = exc
+        self.stop(unlink_shm=False)
+        self.disabled_reason = str(last_error)
+        _LOG.warning("Engine worker %d disabled: %s", self.worker_idx, self.disabled_reason)
+        return self.shm.buffer.read_observation()
 
     def sample_random_action(self) -> ActionCmd:
         btns = [0, int(ButtonMask.FORWARD), int(ButtonMask.JUMP), int(ButtonMask.USE), int(ButtonMask.ATTACK1)]
@@ -161,22 +284,56 @@ class EngineWorkerHandle:
             button_mask=int(self._rng.choice(btns)),
         )
 
-    def step(self, action: ActionCmd) -> tuple[Observation, float, bool, dict[str, Any]]:
+    def begin_step(self, action: ActionCmd) -> None:
+        """Send one action without waiting. Follow with `finish_step()`."""
         cmd = action.clamped()
+        self._pending_cmd = cmd
+        self._pending_error = None
+        if self.disabled_reason is not None:
+            return
         self.cmd_ring.append(cmd)
-        if self.proc is None:
-            self.start()
+        if not self.is_running:
+            code = self.proc.returncode if self.proc is not None else None
+            self._pending_error = RuntimeError(f"Worker process exited unexpectedly with code {code}")
+            return
+        self._send(cmd, self.config.step_timeout_s)
 
+    def step(self, action: ActionCmd) -> tuple[Observation, float, bool, dict[str, Any]]:
+        if self.proc is None and self.disabled_reason is None:
+            self.start()
+        self.begin_step(action)
+        return self.finish_step()
+
+    def _disabled_step(self) -> tuple[Observation, float, bool, dict[str, Any]]:
+        tel = self.shm.buffer.read_oracle_telemetry()
+        return self.shm.buffer.read_observation(), 0.0, True, {
+            "map_stem": tel.map_stem,
+            "episode_seed": self._seed,
+            "sim_tick": tel.total_sim_ticks,
+            "cell_key": tel.spatial_cell_hash,
+            "novelty": 0.0,
+            "phi_prev": 0.0,
+            "phi_next": 0.0,
+            "milestone_reached": False,
+            "tainted": True,
+            "newly_tainted": False,
+            "taint_flags": 0,
+            "findings": [],
+            "trailing_trace": [],
+            "snapshot": b"",
+            "worker_disabled": True,
+        }
+
+    def finish_step(self) -> tuple[Observation, float, bool, dict[str, Any]]:
+        if self.disabled_reason is not None:
+            return self._disabled_step()
+        cmd = self._pending_cmd
+        assert cmd is not None, "begin_step() must be called first"
         try:
+            if self._pending_error is not None:
+                raise self._pending_error
+            self._wait_ack()
             assert self.proc is not None
-            if self.proc.poll() is not None:
-                raise RuntimeError(f"Worker process exited unexpectedly with code {self.proc.returncode}")
-            self.shm.step_lockstep(
-                cmd,
-                strict_scripts=self.config.strict_scripts,
-                timeout_s=self.config.step_timeout_s,
-                proc=self.proc,
-            )
             if self.proc.poll() is not None and self.proc.returncode != 0:
                 raise RuntimeError(f"Worker process crashed after step with code {self.proc.returncode}")
         except (TimeoutError, RuntimeError) as exc:
@@ -198,11 +355,14 @@ class EngineWorkerHandle:
                 details={"exit_code": int(exit_code if exit_code is not None else -1), "crash_count": self.crash_count},
             )
             crash_trace = list(self.cmd_ring)
-            # Respawn cleanly so vectorized training continues!
-            self.start()
-            obs, _ = self.reset()
+            # Kept out of the finding, because exported reports must not contain local paths.
+            output = "" if self._output is None else (
+                self._output.finish() if exit_code is not None else self._output.text()
+            )
+            obs = self.recover()
             return obs, 0.0, True, {
                 "map_stem": last_tel.map_stem,
+                "episode_seed": self._seed,
                 "sim_tick": last_tel.total_sim_ticks,
                 "cell_key": last_tel.spatial_cell_hash,
                 "novelty": 0.0,
@@ -214,6 +374,7 @@ class EngineWorkerHandle:
                 "taint_flags": int(TaintFlags.NAN_OR_INF_STATE),
                 "findings": [crash_finding],
                 "trailing_trace": crash_trace,
+                "worker_output": output,
                 "snapshot": b"",
             }
 
@@ -232,6 +393,7 @@ class EngineWorkerHandle:
 
         return obs, ext_r, done, {
             "map_stem": tel.map_stem,
+            "episode_seed": self._seed,
             "sim_tick": tel.total_sim_ticks,
             "cell_key": tel.spatial_cell_hash,
             "novelty": 1.0 if (is_novel and not is_tainted) else 0.0,
@@ -258,8 +420,9 @@ class EngineWorkerHandle:
                 except subprocess.TimeoutExpired:
                     self.proc.kill()
                     self.proc.wait(timeout=1.0)
-            if self.proc.stdout is not None:
-                self.proc.stdout.close()
+            if self._output is not None:
+                self._output.close()
+                self._output = None
             self.proc = None
         if unlink_shm:
             self.shm.close(unlink=True)
@@ -277,13 +440,41 @@ class EngineWorkerPool:
             EngineWorkerHandle(i, config, seed=seed + i * 7919) for i in range(self.num_envs)
         ]
 
-    def reset(self, *, seed: int | None = None) -> list[Observation]:
-        out: list[Observation] = []
-        for idx, w in enumerate(self.workers):
-            sub_seed = (seed + idx * 7919) if seed is not None else None
-            obs, _ = w.reset(seed=sub_seed)
-            out.append(obs)
+    @property
+    def disabled_workers(self) -> list[int]:
+        return [w.worker_idx for w in self.workers if w.disabled_reason is not None]
+
+    def _reset_workers(self, workers: list[EngineWorkerHandle]) -> dict[int, Observation]:
+        """Reset running workers at the same time, restarting any that crash while doing so."""
+        for w in workers:
+            w.begin_reset()
+        out: dict[int, Observation] = {}
+        for w in workers:
+            try:
+                out[w.worker_idx], _ = w.finish_reset()
+            except (RuntimeError, TimeoutError):
+                w.crash_count += 1
+                out[w.worker_idx] = w.recover()
         return out
+
+    def reset(self, *, seed: int | None = None) -> list[Observation]:
+        """Start missing workers and reset all of them. A worker that cannot start at all raises."""
+        for idx, w in enumerate(self.workers):
+            w.disabled_reason = None
+            if seed is not None:
+                w.set_seed(seed + idx * 7919)
+        fresh = [w for w in self.workers if not w.is_running]
+        for w in fresh:
+            w.launch()
+        for w in fresh:
+            w.wait_ready()
+        obs = self._reset_workers(self.workers)
+        self._raise_if_all_disabled()
+        return [obs[w.worker_idx] for w in self.workers]
+
+    def _raise_if_all_disabled(self) -> None:
+        if len(self.disabled_workers) == self.num_envs:
+            raise RuntimeError(f"All {self.num_envs} engine workers failed to restart: {self.workers[0].disabled_reason}")
 
     def sample_random_actions(self) -> list[ActionCmd]:
         return [w.sample_random_action() for w in self.workers]
@@ -299,15 +490,25 @@ class EngineWorkerPool:
         dones = np.zeros(self.num_envs, dtype=bool)
         infos: list[dict[str, Any]] = []
 
-        for idx, (w, act) in enumerate(zip(self.workers, actions)):
-            obs, rew, done, info = w.step(act)
-            if done and not any(f.rule_id == "L1_ENGINE_WORKER_CRASH" for f in info["findings"]):
+        # Send to every worker before waiting for any, so all engines simulate at the same time.
+        for w, act in zip(self.workers, actions):
+            w.begin_step(act)
+
+        to_reset: list[EngineWorkerHandle] = []
+        for idx, w in enumerate(self.workers):
+            obs, rew, done, info = w.finish_step()
+            crashed = any(f.rule_id == "L1_ENGINE_WORKER_CRASH" for f in info["findings"])
+            if done and not crashed and w.disabled_reason is None:
                 info["terminal_observation"] = obs
-                obs, _ = w.reset()
+                to_reset.append(w)
             next_obs.append(obs)
             rewards[idx] = rew
             dones[idx] = done
             infos.append(info)
+
+        for idx, obs in self._reset_workers(to_reset).items():
+            next_obs[idx] = obs
+        self._raise_if_all_disabled()
 
         return next_obs, rewards, dones, infos
 

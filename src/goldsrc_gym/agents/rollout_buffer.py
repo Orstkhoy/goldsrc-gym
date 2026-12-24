@@ -8,7 +8,7 @@ import numpy as np
 
 
 class RecurrentRolloutBuffer:
-    """Fixed-horizon `(T, N)` trajectory buffer with episode-boundary GAE($\lambda$)."""
+    """Fixed-horizon `(T, N)` trajectory buffer with episode-boundary GAE(lambda)."""
 
     def __init__(
         self,
@@ -33,6 +33,8 @@ class RecurrentRolloutBuffer:
         self.values = np.zeros((self.horizon, self.num_envs), dtype=np.float32)
         self.advantages = np.zeros((self.horizon, self.num_envs), dtype=np.float32)
         self.returns = np.zeros((self.horizon, self.num_envs), dtype=np.float32)
+        # False for steps that no real worker produced (disabled engine workers). Never trained on.
+        self.valid = np.ones((self.horizon, self.num_envs), dtype=bool)
         self.ptr = 0
 
     def clear(self) -> None:
@@ -47,6 +49,7 @@ class RecurrentRolloutBuffer:
         rewards: np.ndarray,
         dones: np.ndarray,
         values: np.ndarray,
+        valid: np.ndarray | None = None,
     ) -> None:
         if self.ptr >= self.horizon:
             raise IndexError("RecurrentRolloutBuffer is full; call clear() before adding more steps")
@@ -58,6 +61,7 @@ class RecurrentRolloutBuffer:
         self.rewards[t] = rewards
         self.dones[t] = dones.astype(np.float32)
         self.values[t] = values
+        self.valid[t] = True if valid is None else valid
         self.ptr += 1
 
     def compute_gae(
