@@ -103,12 +103,15 @@ class RecurrentNumpyPpoPolicy:
         epochs: int = 3,
     ) -> dict[str, float]:
         T = buf.ptr
-        X = buf.obs[:T].reshape(-1, self.obs_dim)
-        H_prev = buf.hidden[:T].reshape(-1, self.hidden_dim)
-        A_idx = buf.actions[:T].reshape(-1)
-        old_lp = buf.log_probs[:T].reshape(-1)
-        adv = buf.advantages[:T].reshape(-1).copy()
-        ret = buf.returns[:T].reshape(-1)
+        valid = buf.valid[:T].reshape(-1)
+        if not np.any(valid):
+            return {"policy_loss": 0.0, "value_loss": 0.0}
+        X = buf.obs[:T].reshape(-1, self.obs_dim)[valid]
+        H_prev = buf.hidden[:T].reshape(-1, self.hidden_dim)[valid]
+        A_idx = buf.actions[:T].reshape(-1)[valid]
+        old_lp = buf.log_probs[:T].reshape(-1)[valid]
+        adv = buf.advantages[:T].reshape(-1)[valid]
+        ret = buf.returns[:T].reshape(-1)[valid]
 
         adv = (adv - float(np.mean(adv))) / float(np.std(adv) + 1e-6)
         n_samples = float(max(1, X.shape[0]))
@@ -344,6 +347,7 @@ class CampaignRLTrainer:
                     rewards=shaped_rewards,
                     dones=dones,
                     values=values,
+                    valid=np.array([not info.get("worker_disabled", False) for info in infos]),
                 )
                 hidden = next_hidden
                 obs_list = next_obs_list

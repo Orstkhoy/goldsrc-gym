@@ -105,7 +105,6 @@ def _cmd_train(args: argparse.Namespace) -> int:
             game_dir=pathlib.Path(args.game_dir) if args.game_dir else None,
             initial_map=args.map_stem,
             rhi_backend=args.rhi_backend,
-            headless=True,
             strict_scripts=True,
         )
         vec: GoldSrcVectorEnv | EngineWorkerPool = EngineWorkerPool(args.workers, wcfg, seed=args.seed)
@@ -239,8 +238,8 @@ def main(argv: list[str] | None = None) -> int:
     p_train.add_argument("--repro-dir", default=None)
     p_train.add_argument("--video-latents", default=None)
     p_train.add_argument("--priors", default=None)
-    p_train.add_argument("--engine-bin", default=None, help="Optional path to live goldsrc_reborn binary")
-    p_train.add_argument("--game-dir", default=None, help="Optional path to local Half-Life/valve directory")
+    p_train.add_argument("--engine-bin", default=None, help="Path to an engine QA worker build (the normal game cannot be used)")
+    p_train.add_argument("--game-dir", default=None, help="Local mod folder (.../Half-Life/valve) or the Half-Life folder itself")
     p_train.add_argument("--map-stem", default="c0a0")
     p_train.add_argument("--rhi-backend", default="null")
 
