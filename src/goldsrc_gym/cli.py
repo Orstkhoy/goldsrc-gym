@@ -27,11 +27,24 @@ from goldsrc_gym.protocol.shm_layout import (
 )
 from goldsrc_gym.types import ActionCmd, Observation
 from goldsrc_gym.video_priors.ingest_longplay import default_video_cache_dir, encode_frames_to_cache
-from goldsrc_gym.video_priors.train_priors import fit_video_priors_from_transitions
+from goldsrc_gym.video_priors.train_priors import TrainedVideoPriors, fit_video_priors_from_transitions
 
 
 def _default_cache_root() -> pathlib.Path:
     return pathlib.Path.home() / ".cache" / "goldsrc-gym"
+
+
+def _default_priors_path() -> pathlib.Path:
+    return _default_cache_root() / "priors" / "vpt_rayclip_priors.npz"
+
+
+def _resolve_priors(arg: str | None) -> pathlib.Path | None:
+    """The given priors file, or the one `train-priors` writes by default. Prints why if there is none."""
+    path = pathlib.Path(arg).expanduser().resolve() if arg else _default_priors_path()
+    if path.is_file():
+        return path
+    print(f"[ERROR] No trained priors at {path}. Run `goldsrc-gym train-priors` first.", file=sys.stderr)
+    return None
 
 
 def _cmd_doctor() -> int:
@@ -88,6 +101,11 @@ def _cmd_bench(workers: int, steps: int, gym_id: str) -> int:
 
 
 def _cmd_train(args: argparse.Namespace) -> int:
+    priors_path: pathlib.Path | None = None
+    if args.video_latents or args.priors:
+        priors_path = _resolve_priors(args.priors)
+        if priors_path is None:
+            return 1
     ckpt_out = (
         pathlib.Path(args.checkpoint_out).expanduser().resolve()
         if args.checkpoint_out
@@ -118,7 +136,7 @@ def _cmd_train(args: argparse.Namespace) -> int:
             learning_rate=args.lr,
             seed=args.seed,
             video_latents_npz=pathlib.Path(args.video_latents) if args.video_latents else None,
-            priors_npz=pathlib.Path(args.priors) if args.priors else None,
+            priors_npz=priors_path,
             checkpoint_out=ckpt_out,
             repro_dir=repro_dir,
         )
@@ -161,7 +179,7 @@ def _cmd_train_priors(episodes_per_gym: int, out_path: str | None, seed: int) ->
     dest = (
         pathlib.Path(out_path).expanduser().resolve()
         if out_path
-        else (_default_cache_root() / "priors" / "vpt_rayclip_priors.npz")
+        else _default_priors_path()
     )
     saved = priors.save_npz(dest)
     print(
@@ -184,11 +202,15 @@ def _cmd_eval(checkpoint: str, gym_id: str, episodes: int, seed: int) -> int:
     return 0
 
 
-def _cmd_ingest_video(video_path: str, stride: int, cache_dir: str | None) -> int:
+def _cmd_ingest_video(video_path: str, stride: int, cache_dir: str | None, priors: str | None) -> int:
     src = pathlib.Path(video_path).expanduser().resolve()
     if not src.exists():
         print(f"[ERROR] Video file not found: {src}", file=sys.stderr)
         return 1
+    priors_path = _resolve_priors(priors)
+    if priors_path is None:
+        return 1
+    bridge = TrainedVideoPriors.load_npz(priors_path).to_rayclip_space()
     try:
         import av  # type: ignore[import-not-found]
     except ImportError:
@@ -206,7 +228,7 @@ def _cmd_ingest_video(video_path: str, stride: int, cache_dir: str | None) -> in
 
     arr = np.stack(frames, axis=0)
     out_dir = pathlib.Path(cache_dir).expanduser().resolve() if cache_dir else None
-    pacing, npz_path = encode_frames_to_cache(arr, clip_label=src.stem, cache_dir=out_dir, stride=stride)
+    pacing, npz_path = encode_frames_to_cache(arr, clip_label=src.stem, cache_dir=out_dir, stride=stride, bridge=bridge)
     if not pacing.accepted or npz_path is None:
         print(f"[REJECTED] {pacing.reason}", file=sys.stderr)
         return 1
@@ -236,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     p_train.add_argument("--seed", type=int, default=2026)
     p_train.add_argument("--checkpoint-out", default=None)
     p_train.add_argument("--repro-dir", default=None)
-    p_train.add_argument("--video-latents", default=None)
+    p_train.add_argument("--video-latents", default=None, help="Ingested video. Uses --priors (default: train-priors output)")
     p_train.add_argument("--priors", default=None)
     p_train.add_argument("--engine-bin", default=None, help="Path to an engine QA worker build (the normal game cannot be used)")
     p_train.add_argument("--game-dir", default=None, help="Local mod folder (.../Half-Life/valve) or the Half-Life folder itself")
@@ -258,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     p_vid.add_argument("video_path", help="Local path to casual playthrough .mp4")
     p_vid.add_argument("--stride", type=int, default=4)
     p_vid.add_argument("--cache-dir", default=None)
+    p_vid.add_argument("--priors", default=None, help="Priors to encode with (default: train-priors output)")
 
     args = parser.parse_args(argv)
     if args.command == "doctor":
@@ -275,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "eval":
         return _cmd_eval(args.checkpoint, args.gym, args.episodes, args.seed)
     if args.command == "ingest-video":
-        return _cmd_ingest_video(args.video_path, args.stride, args.cache_dir)
+        return _cmd_ingest_video(args.video_path, args.stride, args.cache_dir, args.priors)
     return 1
 
 

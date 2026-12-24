@@ -237,12 +237,13 @@ class CampaignRLTrainer:
 
         self.video_potential: VideoProgressPotential | None = None
         if self.cfg.video_latents_npz is not None:
-            milestones = load_cached_video_latents(self.cfg.video_latents_npz)
-            bridge = (
-                TrainedVideoPriors.load_npz(self.cfg.priors_npz).to_rayclip_space()
-                if self.cfg.priors_npz is not None
-                else None
-            )
+            if self.cfg.priors_npz is None:
+                raise ValueError(
+                    "video_latents_npz needs priors_npz: without trained priors, video frames and "
+                    "ray views are not comparable. Run `goldsrc-gym train-priors` first."
+                )
+            bridge = TrainedVideoPriors.load_npz(self.cfg.priors_npz).to_rayclip_space()
+            milestones = load_cached_video_latents(self.cfg.video_latents_npz, bridge=bridge)
             self.video_potential = VideoProgressPotential(milestones, bridge=bridge)
 
     def train(self) -> TrainingSummary:

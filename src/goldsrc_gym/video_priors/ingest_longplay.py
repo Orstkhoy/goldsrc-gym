@@ -51,11 +51,24 @@ def encode_frames_to_cache(
     safe_stem = "".join(ch if (ch.isalnum() or ch in "-_") else "_" for ch in clip_label)[:32]
     out_path = target_dir / f"{safe_stem}_{digest}.npz"
 
-    np.savez_compressed(out_path, milestone_latents=latents)
+    np.savez_compressed(out_path, milestone_latents=latents, bridge_fingerprint=np.array(enc.fingerprint()))
     return pacing, out_path
 
 
-def load_cached_video_latents(npz_path: pathlib.Path) -> np.ndarray:
+def load_cached_video_latents(
+    npz_path: pathlib.Path, *, bridge: CrossModalRayClipSpace | None = None
+) -> np.ndarray:
+    """
+    Load milestone latents. With `bridge`, refuse latents that were encoded with other projections,
+    because comparing them gives meaningless similarities.
+    """
     resolved = pathlib.Path(npz_path).expanduser().resolve()
     with np.load(resolved, allow_pickle=False) as data:
+        if bridge is not None:
+            stored = str(data["bridge_fingerprint"]) if "bridge_fingerprint" in data.files else "unknown"
+            if stored != bridge.fingerprint():
+                raise ValueError(
+                    f"{resolved.name} was encoded with different priors ({stored}, expected "
+                    f"{bridge.fingerprint()}). Run `goldsrc-gym ingest-video` again with the same --priors."
+                )
         return np.array(data["milestone_latents"], dtype=np.float32)
