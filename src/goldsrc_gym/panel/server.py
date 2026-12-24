@@ -18,8 +18,8 @@ from typing import Any
 
 import numpy as np
 
+from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
-from goldsrc_gym.panel.atlas import Atlas
 from goldsrc_gym.panel.inbox import BugInbox
 from goldsrc_gym.protocol.shm_named import NamedSharedMemorySlot
 
@@ -83,13 +83,14 @@ class RunWatcher:
         with self._lock:
             if not files:
                 return
-            # Keep the previous state when the file is being replaced at this moment
-            run = read_json(files[0])
-            if run is None or run.get("schema") != SCHEMA:
+            # The newest run that is still going, otherwise the newest one. A file can be busy for a moment.
+            found = [(path, run) for path in files[:8] if (run := read_json(path)) is not None and run.get("schema") == SCHEMA]
+            if not found:
                 return
-            if files[0] != self._run_file:
+            path, run = next((f for f in found if self._is_going(f[1])), found[0])
+            if path != self._run_file:
                 self._detach()
-                self._run_file = files[0]
+                self._run_file = path
             self._run = run
             if not self._is_active():
                 self._detach()
@@ -107,8 +108,12 @@ class RunWatcher:
             self._live = [self._read(view) for view in self._views]
             self.atlas.save()
 
+    @staticmethod
+    def _is_going(run: dict[str, Any]) -> bool:
+        return run.get("status") != "finished" and time.time() - run.get("updated", 0.0) < STALE_S
+
     def _is_active(self) -> bool:
-        return self._run.get("status") != "finished" and time.time() - self._run.get("updated", 0.0) < STALE_S
+        return self._is_going(self._run)
 
     def _read(self, view: _EngineView) -> dict[str, Any]:
         s = view.shm.buffer.slot
@@ -129,7 +134,7 @@ class RunWatcher:
         # Only draw from a finished view. While the engine works, position, map and view may not belong
         # together, and a replay moves the player without refreshing the view.
         settled = request == answer == int(s.ack_seq) == int(s.req_seq) and not s.skip_view
-        if settled:
+        if settled and not self._run.get("records_maps"):
             self.atlas.extend(stem, (x, y, z), yaw, pitch, depth, kind)
         shade = np.clip(255.0 * np.log1p(depth / 16.0) / np.log1p(256.0), 0, 255).astype(np.uint8)
         return {
@@ -167,6 +172,7 @@ class RunWatcher:
 
     def maps(self) -> list[dict[str, Any]]:
         with self._lock:
+            self.atlas.refresh()
             return self.atlas.listing()
 
     def request(self, action: str) -> bool:

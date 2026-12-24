@@ -14,6 +14,7 @@ import numpy as np
 from goldsrc_gym import ActionCmd, BugFinding, EngineWorkerConfig, EngineWorkerPool
 from goldsrc_gym.agents.bug_hunt import hunt, single_player_maps
 from goldsrc_gym.agents.players import mixed_player
+from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.bug_lab import BugLab, actions_that_matter
 from goldsrc_gym.envs.bug_store import BugReport, BugStore
 from goldsrc_gym.panel import BugInbox
@@ -148,7 +149,9 @@ class TestHunt(WithFaultyEngine):
     def test_hunt_fills_the_inbox_once_per_bug(self) -> None:
         store = BugStore(self.dir / "bugs")
         said: list[str] = []
-        first = hunt(self._config(), ["slowmap"], store, seconds=0.1, workers=4, episode_steps=20, say=said.append)
+        atlas = Atlas(self.dir / "maps")
+        first = hunt(self._config(), ["slowmap"], store, seconds=0.1, workers=4, episode_steps=20, atlas=atlas, say=said.append)
+        self.assertGreater(Atlas(self.dir / "maps").listing()[0]["places"], 1, "the hunt saves its maps without a panel")
         self.assertEqual(first.maps_played, 1)
         self.assertGreaterEqual(len(first.new_bugs), 1)
         known = len(store.all())

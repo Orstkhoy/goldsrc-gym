@@ -1,5 +1,8 @@
 """
-Rank 7: Remembers how every map looks, as far as the bots have seen it. Kept on disk between sessions.
+Rank 4: Remembers how every map looks, as far as the bots have seen it. Kept on disk between sessions.
+
+Hunts and trainings write it, and the control panel shows it. Plans only ever grow, so programs that
+save the same map at the same time are merged instead of overwriting each other.
 """
 
 from __future__ import annotations
@@ -44,14 +47,30 @@ class Atlas:
     def __init__(self, folder: pathlib.Path | None = None) -> None:
         self.folder = folder or default_atlas_dir()
         self._plans: dict[str, _Plan] = {}
+        self._loaded: dict[str, int] = {}
         self._last_save = time.monotonic()
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Take over what other programs have saved."""
         for path in self.folder.glob("*.json"):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                cells = {k: {(x, y, z) for x, y, z in zip(*[iter(data[k])] * 3)} for k in ("walls", "visited")}
-                self._plans[path.stem] = _Plan(cells["walls"], cells["visited"], float(data["updated"]))
-            except (OSError, ValueError, KeyError, TypeError):
-                continue  # a damaged file only costs one map, which is drawn again
+            self._load(path)
+
+    def _load(self, path: pathlib.Path) -> None:
+        try:
+            stamp = path.stat().st_mtime_ns
+            if self._loaded.get(path.stem) == stamp:
+                return
+            data = json.loads(path.read_text(encoding="utf-8"))
+            cells = {k: {(x, y, z) for x, y, z in zip(*[iter(data[k])] * 3)} for k in ("walls", "visited")}
+            updated = float(data["updated"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return  # a damaged or busy file only costs one map for now
+        plan = self._plans.setdefault(path.stem, _Plan())
+        plan.walls |= cells["walls"]
+        plan.visited |= cells["visited"]
+        plan.updated = max(plan.updated, updated)
+        self._loaded[path.stem] = stamp
 
     def extend(
         self, stem: str, origin: tuple[float, float, float], yaw: float, pitch: float, depth: np.ndarray, kind: np.ndarray
@@ -84,9 +103,16 @@ class Atlas:
         for stem, plan in self._plans.items():
             if not plan.changed:
                 continue
-            tmp = self.folder / f"{stem}.tmp"
+            path = self.folder / f"{stem}.json"
+            self._load(path)
+            tmp = self.folder / f"{stem}.{os.getpid()}.tmp"
             tmp.write_text(json.dumps(self.plan(stem) | {"updated": plan.updated}), encoding="utf-8")
-            os.replace(tmp, self.folder / f"{stem}.json")
+            try:
+                os.replace(tmp, path)
+            except PermissionError:  # Windows: being read right now. The next save tries again
+                tmp.unlink(missing_ok=True)
+                continue
+            self._loaded[stem] = path.stat().st_mtime_ns
             plan.changed = False
 
     def plan(self, stem: str) -> dict[str, Any]:

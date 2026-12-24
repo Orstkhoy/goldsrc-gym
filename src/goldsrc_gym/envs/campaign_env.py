@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.worker_pool import EngineWorkerPool
 from goldsrc_gym.types import ActionCmd, BugFinding, ButtonMask, LocomotionFlags, Observation
@@ -97,8 +98,10 @@ class CampaignEnv:
         step_ticks: int = 8,
         rewards: CampaignRewards | None = None,
         live: LiveRun | None = None,
+        atlas: Atlas | None = None,
     ) -> None:
         self.pool = pool
+        self.atlas = atlas
         self.live = live
         self.num_envs = pool.num_envs
         self.episode_steps = int(episode_steps)
@@ -141,12 +144,16 @@ class CampaignEnv:
             # The pool has already restarted a finished worker, so look at its last state instead
             last = info.get("terminal_observation", observations[i])
             rewards[i] = self._visit(player, last, info["map_stem"])
+            if self.atlas is not None:
+                self._draw(self.atlas, info["map_stem"], last)
             if dones[i]:
                 rewards[i] += self.rewards.death
                 self._finish(player, died=True)
                 self._players[i] = player = _Player()
                 stem = self.pool.workers[i].shm.buffer.read_oracle_telemetry().map_stem
                 self._visit(player, observations[i], stem)
+        if self.atlas is not None:
+            self.atlas.save()
         if self.live is not None:
             self._report(self.live)
         time_up = self._steps >= self.episode_steps
@@ -154,6 +161,14 @@ class CampaignEnv:
             for player in self._players:
                 self._finish(player, died=False)
         return self._encode(observations), rewards, dones, time_up
+
+    @staticmethod
+    def _draw(atlas: Atlas, stem: str, obs: Observation) -> None:
+        row = slice(obs.ray_depth_q16.shape[0] // 2, obs.ray_depth_q16.shape[0] // 2 + 1)
+        depth = obs.ray_depth_q16[row, ::2].astype(np.float32) * (4096.0 / 65535.0)
+        x, y, z = (float(v) for v in obs.origin_g)
+        yaw, pitch = (float(v) for v in obs.view_angles_deg)
+        atlas.extend(stem, (x, y, z), yaw, pitch, depth, obs.ray_mat_entity[row, ::2] & 0x0F)
 
     def _report(self, live: LiveRun) -> None:
         live.tick(

@@ -14,8 +14,9 @@ import uuid
 
 import numpy as np
 
+from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.live_run import LiveRun
-from goldsrc_gym.panel import Atlas, PanelServer, RunWatcher
+from goldsrc_gym.panel import PanelServer, RunWatcher
 from goldsrc_gym.protocol import NamedSharedMemorySlot
 
 
@@ -82,6 +83,27 @@ class TestPanel(unittest.TestCase):
         self.watcher.sample()
         self.assertEqual(len(self.watcher.maps()), 1)
 
+    def test_two_programs_saving_the_same_map_are_merged(self) -> None:
+        view, kind = np.full((1, 32), 100.0), np.ones((1, 32), dtype=np.uint8)
+        hunt, training = Atlas(self.dir / "maps"), Atlas(self.dir / "maps")
+        for atlas, x in ((hunt, 0.0), (training, 3200.0)):
+            atlas.extend("c1a0", (x, 0.0, 0.0), 0.0, 0.0, view, kind)
+        hunt.save(force=True)
+        training.save(force=True)
+        hunt.extend("c1a0", (0.0, 3200.0, 0.0), 0.0, 0.0, view, kind)
+        hunt.save(force=True)
+        self.assertEqual(Atlas(self.dir / "maps").listing()[0]["places"], 3)
+
+    def test_panel_only_shows_maps_when_the_run_records_them_itself(self) -> None:
+        self._place(0.0, 0.0, 0.0, 512.0)
+        self.live.publish(records_maps=True)
+        self.watcher.sample()
+        self.assertEqual(self.watcher.maps(), [])
+        other = Atlas(self.dir / "maps")
+        other.extend("c1a0", (0.0, 0.0, 0.0), 0.0, 0.0, np.full((1, 32), 100.0), np.ones((1, 32), dtype=np.uint8))
+        other.save(force=True)
+        self.assertEqual([m["map"] for m in self.watcher.maps()], ["c1a0"])
+
     def test_floors_are_kept_apart_and_bad_names_ignored(self) -> None:
         atlas = Atlas(self.dir / "maps")
         view, kind = np.full((18, 32), 100.0), np.ones((18, 32), dtype=np.uint8)
@@ -126,6 +148,13 @@ class TestPanel(unittest.TestCase):
         self.live.tick()
         self.assertTrue(self.live.stop_requested)
         self.assertFalse(self.watcher.request("format-disk"))
+
+    def test_a_finished_test_run_does_not_hide_the_one_that_is_going(self) -> None:
+        newer = LiveRun([], runs_dir=self.dir, map="c1a1")
+        newer.path = newer.path.with_name("run_9999999999_1.json")
+        newer.close()
+        self.watcher.sample()
+        self.assertEqual(self.watcher.state()["run"]["map"], "c1a0")
 
     def test_finished_run_cannot_be_controlled(self) -> None:
         self.live.close()

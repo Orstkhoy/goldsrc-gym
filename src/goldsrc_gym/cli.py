@@ -19,6 +19,7 @@ from goldsrc_gym.agents.evaluation import evaluate_checkpoint
 from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_player
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
+from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.bug_lab import REPLAYS, BugLab
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
@@ -176,8 +177,9 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
         initial_map=args.map_stem,
     )
     pool = EngineWorkerPool(args.workers, config, seed=args.seed)
-    live = LiveRun([w.shm_name for w in pool.workers], map=args.map_stem, total_steps=args.steps)
-    env = CampaignEnv(pool, episode_steps=args.episode_steps, live=live)
+    live = LiveRun([w.shm_name for w in pool.workers], map=args.map_stem, total_steps=args.steps, records_maps=True)
+    atlas = Atlas()
+    env = CampaignEnv(pool, episode_steps=args.episode_steps, live=live, atlas=atlas)
     print("[INFO] Watch it live with: goldsrc-gym panel", flush=True)
 
     def score(status: str, label: str, choose: Chooser) -> float:
@@ -230,6 +232,7 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
             out.write_text(format_issue_bundle_json(finding, seed=args.seed, minimal_trace=trace), encoding="utf-8")
             print(f"[BUG] {finding.rule_id} on {finding.map_stem}: {finding.summary} -> {out}")
     finally:
+        atlas.save(force=True)
         live.close()
         env.close()
     return 0
@@ -252,12 +255,12 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
 
         trained = ppo.load_policy(pathlib.Path(args.policy))
         policy = lambda seed: ppo.policy_player(trained, seed)  # noqa: E731
-    live = LiveRun([], map=maps[0], kind="hunt")
+    live = LiveRun([], map=maps[0], kind="hunt", records_maps=True)
     print(f"[HUNT] {len(maps)} maps, {args.workers} engines, {args.minutes:g} minutes. Bugs go to {store.folder}", flush=True)
     try:
         result = hunt(
             config, maps, store, seconds=args.minutes * 60, workers=args.workers, seed=args.seed,
-            policy=policy, live=live, say=lambda text: print(text, flush=True),
+            policy=policy, live=live, atlas=Atlas(), say=lambda text: print(text, flush=True),
         )
     finally:
         live.close()

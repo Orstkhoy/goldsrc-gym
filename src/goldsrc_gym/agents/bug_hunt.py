@@ -10,6 +10,7 @@ import pathlib
 import time
 
 from goldsrc_gym.agents.players import Chooser, mixed_player, play, random_player, scripted_player
+from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.bug_lab import BugLab, engine_build_id
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
@@ -48,6 +49,7 @@ def hunt(
     seed: int = 0,
     policy: Callable[[int], Chooser] | None = None,
     live: LiveRun | None = None,
+    atlas: Atlas | None = None,
     say: Callable[[str], None] = print,
 ) -> HuntResult:
     """Go through `maps` again and again, with different players each time, until the time is up."""
@@ -80,11 +82,13 @@ def hunt(
                     maps_total=len(maps),
                     seconds_left=max(0.0, seconds - (time.perf_counter() - started)),
                 )
-            env = CampaignEnv(pool, episode_steps=episode_steps, live=live)
+            env = CampaignEnv(pool, episode_steps=episode_steps, live=live, atlas=atlas)
             players = [scripted_player(round_seed), random_player(round_seed)]
             if policy is not None:
                 players.append(policy(round_seed))
             play(env, mixed_player(players))
+            if atlas is not None:
+                atlas.save(force=True)
             result.maps_played += 1
             result.game_seconds += workers * episode_steps * env.step_ticks * 0.01
 
