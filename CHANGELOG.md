@@ -2,10 +2,22 @@
 
 All notable changes to **`goldsrc-gym`** are documented in this file.
 
+## v0.1.1 — End-to-End Training Foundation, Live Engine Worker Supervisor & VPT/RayCLIP Prior Trainer (2026-12-24)
+
+- **Cross-Process Named Shared-Memory & Crash-Fuzzing Worker Pool (`protocol/shm_named.py`, `envs/worker_pool.py`):**
+  - Added `NamedSharedMemorySlot` wrapping OS-backed `multiprocessing.shared_memory.SharedMemory` segments with CPython child `resource_tracker` isolation and fast subprocess-exit detection during lockstep `wait_for_ack`.
+  - Added `EngineWorkerPool` and `EngineWorkerHandle` supervising external `goldsrc_reborn --qa-shm --qa-rpc` worker processes (`shell=False`), capturing `ASan`/`UBSan`/segfault crashes into `L1_ENGINE_WORKER_CRASH` `BugFinding` reports with trailing `ActionCmd` ring buffers, and automatically respawning crashed workers mid-run.
+- **Taint-Gated Recurrent PPO + `RND`/`E3B` + `Go-Explore` Campaign Trainer (`agents/`):**
+  - Added `RndE3bCuriosity` (`agents/rnd_e3b.py`) combining global Random Network Distillation with per-worker $O(d^2)$ Sherman-Morrison Elliptical Episodic Bonuses (`E3B`), frozen cleanly whenever an episode is tainted.
+  - Added `RecurrentRolloutBuffer` (`agents/rollout_buffer.py`) with episode-masked Generalized Advantage Estimation (`GAE`) and `CampaignRLTrainer` (`agents/trainer.py`) uniting recurrent Clipped-PPO policy updates, `GoExploreFrontierPool` curriculum resets, optional `VideoProgressPotential` shaping, automated `ddmin` bug repro exports, and safe `allow_pickle=False` `.npz` checkpointing (`evaluate_checkpoint`).
+- **Self-Supervised `VPT + RayCLIP` Prior Trainer & Expanded CLI (`video_priors/train_priors.py`, `cli.py`):**
+  - Added `fit_video_priors_from_transitions` and `TrainedVideoPriors` fitting 196-D domain-randomized RGB structural descriptors against `64x36` 3D RayGrids via SVD/Ridge alignment alongside Inverse Dynamics weights.
+  - Expanded `goldsrc-gym` CLI with `train`, `train-priors`, and `eval` subcommands and optimized macOS CI runner concurrency.
+
 ## v0.1.0 — Clean-Room Foundation: Shared-Memory ABI, 8 Procedural Gyms, Taint-Gated Go-Explore, Video Priors & Deterministic Bug Oracle (2026-12-24)
 
 - **Dual-Plane Shared-Memory & JSON-RPC Protocol (`protocol/`, `goldsrc_gym.protocol`):**
-  - Authored single-header C11/C++20 `protocol/qa_shm_abi.h` (`GSR_QA_SHM_MAGIC = 0x47535141`, 64-byte aligned `QaShmSlot` carrying `100 Hz` lockstep `step_ticks`, `UserCmd`, proprioception, monotonic `taint_flags`, Layer-1/Layer-2 watchdog counters, `64x36` 3D RayGrid, and `160x120` offscreen RGB frame) paired with zero-copy `mmap` `ctypes` bindings in `shm_layout.py` and automated compiler `offsetof` verification (`tools/check_shm_abi.py`).
+  - Authored single-header C11/C++20 `protocol/qa_shm_abi.h` (`GSR_QA_SHM_MAGIC = 0x4753514153484D31`, 64-byte aligned `QaShmSlot` carrying `100 Hz` lockstep `step_ticks`, `UserCmd`, proprioception, monotonic `taint_flags`, Layer-1/Layer-2 watchdog counters, `64x36` 3D RayGrid, and `160x120` offscreen RGB frame) paired with zero-copy `mmap` `ctypes` bindings in `shm_layout.py` and automated compiler `offsetof` verification (`tools/check_shm_abi.py`).
   - Added localhost-only JSON-lines control plane schema (`protocol/json_rpc_schema.json`) and client (`rpc_client.py`) for cold lifecycle operations (`ping`, `load_map`, `save_slot`, `restore_slot`, `export_repro`).
 - **8 Zero-Asset Clean-Room Procedural Skill Gyms (`goldsrc_gym.procedural_gyms`, `goldsrc_gym.envs`):**
   - Shipped deterministic `100 Hz` clean-room chambers (`crouch_jump`, `crate_bridge`, `button_relay`, `ladder_climb`, `moving_tram`, `breakable_vent`, `ally_scanner_escort`, `tactical_arena`) with domain randomization, synthetic fault-injection hooks for QA verification, single-env `GoldSrcGymEnv`, and batched `GoldSrcVectorEnv`.

@@ -17,7 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define GSR_QA_PACKAGE_VERSION "0.1.0"
+#define GSR_QA_PACKAGE_VERSION "0.1.1"
 #define GSR_QA_SHM_MAGIC       0x4753514153484D31ULL /* "GSQASHM1" */
 #define GSR_QA_SHM_ABI_VERSION 1u
 

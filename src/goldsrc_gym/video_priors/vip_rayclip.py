@@ -12,6 +12,7 @@ import numpy as np
 from goldsrc_gym.types import Observation, RAY_H, RAY_W
 
 LATENT_DIM = 128
+RGB_FEAT_DIM = 196  # 12x16 spatial luminance layout + 4 global RGB/luma moments
 
 
 def _l2_normalize(vec: np.ndarray) -> np.ndarray:
@@ -21,6 +22,34 @@ def _l2_normalize(vec: np.ndarray) -> np.ndarray:
         out[0] = 1.0
         return out
     return (vec / norm).astype(np.float32)
+
+
+def extract_rgb_structural_descriptor(rgb_frame: np.ndarray) -> np.ndarray:
+    """Extract a 196-D FOV/pack-tolerant structural + chromatic descriptor from an `HxWx3` RGB frame."""
+    arr = np.asarray(rgb_frame, dtype=np.float32)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError(f"Expected HxWx3 RGB array, got shape {arr.shape}")
+    norm_rgb = arr / 255.0
+    luma = 0.299 * norm_rgb[:, :, 0] + 0.587 * norm_rgb[:, :, 1] + 0.114 * norm_rgb[:, :, 2]
+    ys = np.linspace(0, luma.shape[0], 13, dtype=int)
+    xs = np.linspace(0, luma.shape[1], 17, dtype=int)
+    pooled = np.zeros((12, 16), dtype=np.float32)
+    for iy in range(12):
+        for ix in range(16):
+            patch = luma[ys[iy] : max(ys[iy] + 1, ys[iy + 1]), xs[ix] : max(xs[ix] + 1, xs[ix + 1])]
+            pooled[iy, ix] = float(np.mean(patch)) if patch.size else 0.0
+    mean_luma = float(np.mean(pooled))
+    centered = pooled.reshape(-1) - mean_luma
+    moments = np.array(
+        [
+            mean_luma,
+            float(np.mean(norm_rgb[:, :, 0])),
+            float(np.mean(norm_rgb[:, :, 1])),
+            float(np.mean(norm_rgb[:, :, 2])),
+        ],
+        dtype=np.float32,
+    )
+    return np.concatenate([centered, moments], axis=0)
 
 
 class CrossModalRayClipSpace:
@@ -33,10 +62,9 @@ class CrossModalRayClipSpace:
         self.ray_proj = rng.normal(0.0, scale_ray, size=(RAY_H * RAY_W, self.latent_dim)).astype(
             np.float32
         )
-        # Pooled 16x12 luminance/edge descriptor (192 dims) for FOV/texture-pack invariant RGB encoding
-        self.rgb_proj = rng.normal(0.0, 1.0 / np.sqrt(192.0), size=(192, self.latent_dim)).astype(
-            np.float32
-        )
+        self.rgb_proj = rng.normal(
+            0.0, 1.0 / np.sqrt(float(RGB_FEAT_DIM)), size=(RGB_FEAT_DIM, self.latent_dim)
+        ).astype(np.float32)
 
     def encode_raygrid(self, obs: Observation) -> np.ndarray:
         inv_depth = 1.0 - (obs.ray_depth_q16.astype(np.float32).reshape(-1) / 65535.0)
@@ -44,20 +72,8 @@ class CrossModalRayClipSpace:
         return _l2_normalize(z)
 
     def encode_rgb_frame(self, rgb_frame: np.ndarray) -> np.ndarray:
-        arr = np.asarray(rgb_frame, dtype=np.float32)
-        if arr.ndim != 3 or arr.shape[2] != 3:
-            raise ValueError(f"Expected HxWx3 RGB array, got shape {arr.shape}")
-        luma = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
-        # Coarse 12x16 spatial pooling -> 192 structural cells
-        ys = np.linspace(0, luma.shape[0], 13, dtype=int)
-        xs = np.linspace(0, luma.shape[1], 17, dtype=int)
-        pooled = np.zeros((12, 16), dtype=np.float32)
-        for iy in range(12):
-            for ix in range(16):
-                patch = luma[ys[iy] : max(ys[iy] + 1, ys[iy + 1]), xs[ix] : max(xs[ix] + 1, xs[ix + 1])]
-                pooled[iy, ix] = float(np.mean(patch)) if patch.size else 0.0
-        centered = pooled.reshape(-1) - float(np.mean(pooled))
-        return _l2_normalize(centered @ self.rgb_proj)
+        desc = extract_rgb_structural_descriptor(rgb_frame)
+        return _l2_normalize(desc @ self.rgb_proj)
 
 
 class VideoProgressPotential:
