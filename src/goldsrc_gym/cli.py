@@ -7,14 +7,17 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import getpass
 import pathlib
 import platform
+import smtplib
 import sys
 import time
 import webbrowser
 import numpy as np
 
-from goldsrc_gym.agents.bug_hunt import hunt, single_player_maps
+from goldsrc_gym.agents import mail
+from goldsrc_gym.agents.bug_hunt import HuntResult, hunt, single_player_maps
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
 from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_player
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
@@ -269,6 +272,60 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
         f"{result.alarms} alarms: {len(result.new_bugs)} new bugs, {result.known_again} known bugs seen again, "
         f"{len(result.discarded)} thrown away, {len(result.failed_maps)} maps failed"
     )
+    _mail_new_bugs(store, result)
+    return 0
+
+
+def _mail_new_bugs(store: BugStore, result: HuntResult) -> None:
+    """Mail the new bugs if the user has set it up. A mail problem never spoils a hunt."""
+    settings, password = mail.load_settings(), mail.load_password()
+    bugs = [b for bug_id in dict.fromkeys(result.new_bugs) if (b := store.get(bug_id)) is not None]
+    if settings is None or password is None or not bugs:
+        return
+    message = mail.bug_mail(settings, bugs, maps_played=result.maps_played, hours=result.game_seconds / 3600)
+    try:
+        mail.send(message, settings, password)
+        print("[MAIL] Report sent")
+    except (OSError, smtplib.SMTPException) as exc:
+        print(f"[MAIL] Not sent: {type(exc).__name__}. The bugs are in the inbox. Try `goldsrc-gym mail setup` again.")
+
+
+def _cmd_mail(action: str, address: str | None) -> int:
+    if action == "off":
+        mail.forget_password()
+        mail.settings_path().unlink(missing_ok=True)
+        print("[MAIL] Switched off. The stored password is deleted.")
+        return 0
+    if action == "status":
+        settings = mail.load_settings()
+        ready = settings is not None and mail.load_password() is not None
+        print(f"[MAIL] {'On, reports go to ' + settings.address if ready and settings else 'Off'}")
+        return 0
+    if not address:
+        print("[ERROR] Give your Gmail address: goldsrc-gym mail setup you@gmail.com", file=sys.stderr)
+        return 1
+    try:
+        settings = mail.MailSettings(address)
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    print("This needs a Google app password, not your normal password.")
+    print("Create one at https://myaccount.google.com/apppasswords (2-Step Verification must be on).")
+    password = getpass.getpass("App password (stays invisible while you type): ").strip()
+    test = mail.bug_mail(settings, [], maps_played=0, hours=0.0)
+    test.replace_header("Subject", "Debug bots: mail works")
+    test.set_content("From now on you get one mail after each hunt that proves new bugs.\n")
+    try:
+        mail.send(test, settings, password)
+        mail.store_password(password)
+        mail.save_settings(settings)
+    except smtplib.SMTPAuthenticationError:
+        print("[ERROR] Google refused the password. Use an app password. Nothing was saved.", file=sys.stderr)
+        return 1
+    except (OSError, smtplib.SMTPException) as exc:
+        print(f"[ERROR] {exc}. Nothing was saved.", file=sys.stderr)
+        return 1
+    print(f"[MAIL] Done. A test mail is on its way to {settings.address}.")
     return 0
 
 
@@ -456,6 +513,10 @@ def main(argv: list[str] | None = None) -> int:
     p_hunt.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
     p_hunt.add_argument("--seed", type=int, default=0)
 
+    p_mail = sub.add_parser("mail", help="Get one mail after each hunt that proves new bugs")
+    p_mail.add_argument("action", choices=["setup", "status", "off"])
+    p_mail.add_argument("address", nargs="?", help="Your own Gmail address. Reports only ever go there")
+
     p_panel = sub.add_parser("panel", help="Open the control panel for a running campaign training")
     p_panel.add_argument("--port", type=int, default=8765)
     p_panel.add_argument("--game-bin", default=None, help="Path to goldsrc_reborn, to watch bugs in the game window")
@@ -496,6 +557,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_panel(args.port, not args.no_browser, args.game_bin, args.game_dir)
     if args.command == "hunt":
         return _cmd_hunt(args)
+    if args.command == "mail":
+        return _cmd_mail(args.action, args.address)
     if args.command == "check-bugs":
         return _cmd_check_bugs(args)
     if args.command == "train-priors":
