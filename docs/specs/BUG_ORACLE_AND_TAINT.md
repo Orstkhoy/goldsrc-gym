@@ -29,7 +29,7 @@ In Half-Life, `env_global` flags, player health/HEV, and weapon inventory carry 
 An alarm from a real engine is only reported after it passed these steps:
 
 1. **Proof:** the recording is replayed 3 times from a fresh start. The same rule must fire on the same map within 64 units every time.
-2. **Escape test:** every engine returns to a stuck position. One player waits, the others try everything for 300 decisions. If all are free within 25 decisions, it was brief contact and is thrown away.
+2. **Escape test:** every engine returns to a stuck position. All players try everything for 300 decisions. If everyone gets free, it is thrown away.
 3. **Shortening:** unneeded actions are removed, then replaced by waiting where that is enough.
 4. **Proof again,** with the short recording.
 

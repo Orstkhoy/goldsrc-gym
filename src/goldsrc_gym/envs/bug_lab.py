@@ -2,7 +2,7 @@
 Rank 4: Turns an alarm into a proven, short, readable bug report, or throws it away.
 
 1. Replay the recording 3 times from a fresh start. It must happen every time, at the same spot.
-2. For a stuck player: let several players try to get free. Brief contact is not a bug.
+2. For a stuck player: let several players try to get free. If everyone manages, it is not a bug.
 3. Shorten the recording while the bug still happens.
 4. Replay the short recording 3 times again.
 """
@@ -26,7 +26,6 @@ from goldsrc_gym.types import ActionCmd, BugFinding, ButtonMask
 REPLAYS = 3
 SAME_SPOT_UNITS = 64.0
 ESCAPE_DECISIONS = 300
-BRIEF_DECISIONS = 25
 CRASH = "L1_ENGINE_WORKER_CRASH"
 STUCK = "L1_HULL_ALL_SOLID"
 
@@ -112,7 +111,7 @@ class BugLab:
 
     def try_to_escape(self, trace: Sequence[ActionCmd]) -> tuple[int, int, int]:
         """
-        Let every engine reach the stuck position, then try to get free: one waits, the others try everything.
+        Let every engine reach the stuck position, then try everything to get free.
 
         Returns `(players who got free, players, decisions the slowest of them needed)`.
         """
@@ -122,10 +121,10 @@ class BugLab:
         rng = np.random.default_rng(len(trace))
         ticks = trace[-1].step_ticks
         freed: dict[int, int] = {}
-        actions = [ActionCmd(step_ticks=ticks)] * self.pool.num_envs
+        actions: list[ActionCmd] = []
         for t in range(ESCAPE_DECISIONS):
             if t % 6 == 0:
-                actions = [ActionCmd(step_ticks=ticks), *[random_actions(rng, ticks) for _ in range(self.pool.num_envs - 1)]]
+                actions = [random_actions(rng, ticks) for _ in range(self.pool.num_envs)]
             _, _, dones, _ = self.pool.step(actions)
             for i in players:
                 if i not in freed and (dones[i] or self.pool.workers[i].shm.buffer.read_oracle_telemetry().all_solid_ticks == 0):
@@ -204,10 +203,11 @@ class BugLab:
             freed, players, slowest = self.try_to_escape(short)
             if players == 0:
                 return "no engine reached the position again"
-            if freed == players and slowest <= BRIEF_DECISIONS:
-                return "it was only brief contact, every player got free at once"
-            seconds = ESCAPE_DECISIONS * short[-1].step_ticks * short[-1].fixed_dt
-            severity = "The player cannot continue" if freed == 0 else "The player is held up"
+            decision_s = short[-1].step_ticks * short[-1].fixed_dt
+            if freed == players:
+                return f"every player who tried got free, the slowest after {slowest * decision_s:.1f} seconds"
+            seconds = ESCAPE_DECISIONS * decision_s
+            severity = "The player cannot continue" if freed == 0 else "Some players cannot get free"
             escape = f"{freed} of {players} players got free within {seconds:.0f} seconds."
 
         on_stage("shortening")

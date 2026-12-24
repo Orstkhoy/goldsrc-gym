@@ -112,10 +112,10 @@ class TestBugLab(WithFaultyEngine):
         self.assertEqual(result.needed_actions, 10, "exactly the ten steps to the faulty place matter")
         self.assertLessEqual(len(result.trace), 11)
 
-    def test_brief_contact_is_thrown_away(self) -> None:
+    def test_stuck_place_that_everyone_can_leave_is_thrown_away(self) -> None:
         result = self._examine([action(yaw=45.0), action(yaw=45.0), *[action(1.0)] * 11], STUCK, (0.0, 320.0))
         self.assertIsInstance(result, str)
-        self.assertIn("brief contact", str(result))
+        self.assertIn("every player who tried got free", str(result))
 
     def test_alarm_that_does_not_come_back_is_thrown_away(self) -> None:
         trace = [action(yaw=-45.0), action(yaw=-45.0), *[action(1.0)] * 11]
