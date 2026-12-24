@@ -154,6 +154,8 @@ class ProceduralChamberSimulator:
         st = json.loads(blob.decode("utf-8"))
         if st["gym_id"] != self.spec.gym_id:
             self.spec = get_procedural_gym_spec(st["gym_id"])
+            self._map_crc32 = zlib.crc32(self.spec.gym_id.encode("utf-8")) & 0xFFFFFFFF
+        self._seed = int(st["seed"])
         self.pos[:] = st["pos"]
         self.vel[:] = st["vel"]
         self.yaw_deg = float(st["yaw_deg"])

@@ -125,11 +125,13 @@ class GoldSrcGymEnv:
         novelty = 1.0 if (is_novel_cell and not is_tainted) else 0.0
 
         snap_bytes = b""
-        if milestone and not is_tainted and self.simulator is not None:
+        # A finished state is no restart point: restoring it would pay the goal reward again.
+        if milestone and not done and not is_tainted and self.simulator is not None:
             snap_bytes = self.simulator.save_snapshot_bytes()
 
         info: dict[str, Any] = {
             "map_stem": tel.map_stem,
+            "episode_seed": self._seed,
             "sim_tick": tel.total_sim_ticks,
             "cell_key": tel.spatial_cell_hash,
             "novelty": novelty,

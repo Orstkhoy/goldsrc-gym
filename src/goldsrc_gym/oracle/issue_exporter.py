@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import json
-from typing import Sequence
+from typing import Any, Sequence
 
 from goldsrc_gym.types import ActionCmd, BugFinding
 
@@ -21,11 +21,19 @@ def format_issue_bundle_json(
     seed: int,
     minimal_trace: Sequence[ActionCmd],
     engine_version: str = "v0.11.4",
+    start_snapshot: bytes | None = None,
+    faults: dict[str, Any] | None = None,
 ) -> str:
+    """
+    Everything needed to replay the finding: reset with `seed`, restore `start_snapshot` if there is
+    one, then apply `minimal_trace`. `faults` lists synthetic faults of the procedural test rooms.
+    """
     payload = {
-        "schema": "goldsrc-gym.bug-bundle.v1",
+        "schema": "goldsrc-gym.bug-bundle.v2",
         "engine_version": engine_version,
         "seed": int(seed),
+        "start_snapshot": start_snapshot.decode("utf-8") if start_snapshot else None,
+        "faults": faults or {},
         "finding": asdict(finding),
         "setpos_command": (
             f"setpos {finding.origin_g[0]:.2f} {finding.origin_g[1]:.2f} {finding.origin_g[2]:.2f}; "
@@ -43,6 +51,7 @@ def format_issue_markdown(
     seed: int,
     minimal_trace: Sequence[ActionCmd],
     engine_version: str = "v0.11.4",
+    start_snapshot: bytes | None = None,
 ) -> str:
     x, y, z = finding.origin_g
     yaw, pitch = finding.view_angles_deg
@@ -56,6 +65,7 @@ def format_issue_markdown(
         f"- **Engine Baseline:** `{engine_version}`\n"
         f"- **Watchdog Layer / Severity:** Layer {finding.layer} (`{finding.severity}`)\n"
         f"- **Sim Tick / Seed:** `tick={finding.sim_tick}` · `seed={seed}`\n"
+        f"- **Starts From:** {'the saved state in the JSON bundle' if start_snapshot else 'a cold reset'}\n"
         f"- **Monotonic Taint Mask:** `0x{finding.taint_flags:02X}`\n"
         f"- **Exact Console Teleport:** `setpos {x:.1f} {y:.1f} {z:.1f}; setang {pitch:.1f} {yaw:.1f} 0`\n"
         f"- **Bisected Minimal Action Trace:** `{len(minimal_trace)}` step(s)\n\n"
