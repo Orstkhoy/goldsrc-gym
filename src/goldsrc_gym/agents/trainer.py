@@ -13,7 +13,7 @@ Unites:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import pathlib
 from typing import Any
 import numpy as np
@@ -22,6 +22,7 @@ from goldsrc_gym.agents.go_explore_pool import GoExploreFrontierPool
 from goldsrc_gym.agents.reward_shaping import TaintGatedRewardShaper
 from goldsrc_gym.agents.rnd_e3b import RndE3bCuriosity, extract_policy_feature_vector
 from goldsrc_gym.agents.rollout_buffer import RecurrentRolloutBuffer
+from goldsrc_gym.envs.bug_replay import finding_reproduces
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
 from goldsrc_gym.envs.worker_pool import EngineWorkerPool
@@ -257,7 +258,9 @@ class CampaignRLTrainer:
 
         obs_list = self.vec_env.reset(seed=self.cfg.seed)
         hidden = np.zeros((N, self.policy.hidden_dim), dtype=np.float32)
+        # Each trace starts at a cold reset, or at this snapshot after a frontier restore.
         worker_traces: list[list[ActionCmd]] = [[] for _ in range(N)]
+        trace_starts: list[bytes | None] = [None] * N
 
         iter_ext_means: list[float] = []
         bugs_found: list[BugFinding] = []
@@ -277,6 +280,7 @@ class CampaignRLTrainer:
                         obs_list[i] = env.restore_snapshot(cell.snapshot_bytes, snapshot_taint=0)
                         hidden[i] = 0.0
                         worker_traces[i].clear()
+                        trace_starts[i] = cell.snapshot_bytes
 
             for _step in range(T):
                 feat_mat = np.stack([extract_policy_feature_vector(o) for o in obs_list], axis=0)
@@ -330,7 +334,12 @@ class CampaignRLTrainer:
                         if bkey not in seen_bug_keys:
                             seen_bug_keys.add(bkey)
                             bugs_found.append(finding)
-                            exported = self._export_bug_repro(finding, list(worker_traces[i]))
+                            exported = self._export_bug_repro(
+                                finding,
+                                list(worker_traces[i]),
+                                seed=int(info.get("episode_seed", self.cfg.seed)),
+                                start_snapshot=trace_starts[i],
+                            )
                             if exported is not None:
                                 repro_paths.extend(exported)
 
@@ -338,6 +347,7 @@ class CampaignRLTrainer:
                         next_hidden[i] = 0.0
                         self.curiosity.reset_worker(i)
                         worker_traces[i].clear()
+                        trace_starts[i] = None
 
                 buf.add(
                     obs=feat_mat,
@@ -378,25 +388,29 @@ class CampaignRLTrainer:
         self,
         finding: BugFinding,
         raw_trace: list[ActionCmd],
+        *,
+        seed: int,
+        start_snapshot: bytes | None = None,
     ) -> tuple[pathlib.Path, pathlib.Path] | None:
         if self.cfg.repro_dir is None:
             return None
 
         minimal_trace = raw_trace
-        if isinstance(self.vec_env, GoldSrcVectorEnv) and len(raw_trace) > 1:
-            faults = self.vec_env.envs[0].simulator.faults if self.vec_env.envs[0].simulator else None
+        faults: dict[str, Any] = {}
+        if isinstance(self.vec_env, GoldSrcVectorEnv):
+            simulator = self.vec_env.envs[0].simulator
+            assert simulator is not None
+            faults = asdict(simulator.faults)
 
             def _repro_pred(candidate: list[ActionCmd]) -> bool:
-                probe = GoldSrcGymEnv(gym_id=self.vec_env.gym_id, seed=self.cfg.seed, faults=faults)
-                try:
-                    probe.reset(seed=self.cfg.seed)
-                    for cmd in candidate:
-                        _, _, _, inf = probe.step(cmd)
-                        if any(f.rule_id == finding.rule_id for f in inf["findings"]):
-                            return True
-                    return False
-                finally:
-                    probe.close()
+                return finding_reproduces(
+                    finding.rule_id,
+                    candidate,
+                    gym_id=finding.map_stem,
+                    seed=seed,
+                    start_snapshot=start_snapshot,
+                    faults=simulator.faults,
+                )
 
             if _repro_pred(raw_trace):
                 minimal_trace = bisect_action_trace(raw_trace, _repro_pred, max_evaluations=64)
@@ -407,11 +421,17 @@ class CampaignRLTrainer:
         md_path = out_dir / f"{stem}.md"
         js_path = out_dir / f"{stem}.json"
         md_path.write_text(
-            format_issue_markdown(finding, seed=self.cfg.seed, minimal_trace=minimal_trace),
+            format_issue_markdown(finding, seed=seed, minimal_trace=minimal_trace, start_snapshot=start_snapshot),
             encoding="utf-8",
         )
         js_path.write_text(
-            format_issue_bundle_json(finding, seed=self.cfg.seed, minimal_trace=minimal_trace),
+            format_issue_bundle_json(
+                finding,
+                seed=seed,
+                minimal_trace=minimal_trace,
+                start_snapshot=start_snapshot,
+                faults=faults,
+            ),
             encoding="utf-8",
         )
         return md_path, js_path
