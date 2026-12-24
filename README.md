@@ -7,13 +7,27 @@
 
 **`goldsrc-gym`** is a clean-room, MIT-licensed **Embodied Reinforcement Learning Environment, Cross-Modal Playthrough Video Accelerator, and Automated Campaign Bug Oracle** built for [**GoldSrc Reborn**](https://github.com/Orstkhoy/goldsrc-reborn) (Half-Life 1 & Counter-Strike 1.6).
 
-It turns Half-Life's 85-map singleplayer campaign (`c0a0` through `c5a1`) into a high-throughput 3D learning benchmark while simultaneously fuzzing the game engine for physics, entity-script, HUD, and GPU rendering bugs — **shipping zero copyrighted Valve or video assets**.
+The goal is an agent that learns to play Half-Life's singleplayer campaign (`c0a0` through `c5a1`) in the real engine and reports the engine bugs it finds, **without shipping any copyrighted Valve or video assets**.
+
+### Status: early alpha
+
+| Part | Today |
+| :--- | :--- |
+| 8 procedural skill rooms, bug watchdogs, trace reduction, NumPy trainer | Working |
+| Playing in `goldsrc-reborn` | **Not possible yet.** The Python side exists, the engine side is planned for `v0.2.0` |
+| Campaign maps, engine savestates, HUD and render checks on real frames | Not possible until the engine is connected |
+| PyTorch LSTM network | Defined, but the trainer does not use it yet |
+| Video priors | Experimental, only tried on the procedural rooms |
+
+The procedural rooms are simple: random input solves nearly all of them. Use `goldsrc-gym eval` to compare a policy with random input and with the best single repeated action before calling it trained.
 
 > **AI Agents & Contributors:** Read [**`AGENTS.md`**](AGENTS.md) and the [**Documentation Hub (`docs/README.md`)**](docs/README.md) first for module DAG rules, ABI lockstep checks, and preflight invariants.
 
 ---
 
 ## Architecture Overview
+
+This is the target design. See the status table above for what exists.
 
 ```mermaid
 flowchart LR
@@ -74,9 +88,12 @@ goldsrc-gym doctor
 goldsrc-gym list-gyms
 goldsrc-gym bench --workers 16 --steps 4000
 
-# Fit cross-modal RayCLIP + VPT priors and train a Taint-Gated Recurrent PPO agent
+# Fit cross-modal RayCLIP + VPT priors and train a small recurrent PPO agent (NumPy)
 goldsrc-gym train-priors --episodes-per-gym 2
 goldsrc-gym train --gym crouch_jump --workers 4 --iterations 8 --steps-per-iter 32
+
+# Compare the result with random input and the best single action
+goldsrc-gym eval ~/.cache/goldsrc-gym/checkpoints/crouch_jump_policy.npz --gym crouch_jump --episodes 10
 ```
 
 ### Minimal Python Example

@@ -21,12 +21,14 @@ Every module inside `src/goldsrc_gym/` occupies an explicit rank in an acyclic d
 | `3` | `goldsrc_gym.oracle` | `types`, `protocol` | Monotonic `TaintTracker`, Layer-1/2 `BugWatchdogSuite`, `ddmin` `bisect_action_trace`, zero-asset `export_issue_bundle` |
 | `4` | `goldsrc_gym.envs` | `types`, `protocol`, `procedural_gyms`, `oracle` | `GoldSrcGymEnv` (Gymnasium API compatible) and vectorized `GoldSrcVectorEnv` batch runner |
 | `5` | `goldsrc_gym.video_priors` | `types` | Speedrun optical/velocity anomaly filter, 128-D `VIP + RayCLIP` latent bridge, `VPT` IDM interface, local `.npz` cache |
-| `6` | `goldsrc_gym.agents` | `types`, `envs`, `oracle`, `video_priors` | `TaintGatedRewardShaper`, `GoExploreFrontierPool`, and optional PyTorch `RecurrentActorCritic` (`LSTM` + `RND`) |
-| `7` | `goldsrc_gym.cli` | *all lower ranks* | `goldsrc-gym` CLI (`doctor`, `list-gyms`, `bench`, `verify-abi`, `ingest-video`) |
+| `6` | `goldsrc_gym.agents` | `types`, `envs`, `oracle`, `video_priors` | `TaintGatedRewardShaper`, `GoExploreFrontierPool`, `RndE3bCuriosity`, `CampaignRLTrainer` (NumPy), checkpoint evaluation against baselines, and a PyTorch LSTM network that is not connected yet |
+| `7` | `goldsrc_gym.cli` | *all lower ranks* | `goldsrc-gym` CLI (`doctor`, `list-gyms`, `verify-abi`, `bench`, `train`, `train-priors`, `eval`, `ingest-video`) |
 
 ---
 
 ## 2. Dual-Plane Engine Bridge (Zero `engine_ffi.h` Churn)
+
+> The Python side exists. The engine side does not, and is planned for `v0.2.0`.
 
 To avoid coupling RL research iterations to `Orstkhoy/goldsrc-reborn`'s Windows Rust launcher C-ABI (`engine_ffi.h`), `goldsrc-gym` communicates with `goldsrc_reborn` workers across two planes:
 

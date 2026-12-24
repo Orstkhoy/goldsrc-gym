@@ -2,6 +2,13 @@
 
 > Back to [**Documentation Hub (`docs/README.md`)**](../README.md) · Implementations: [`../../src/goldsrc_gym/agents/`](../../src/goldsrc_gym/agents/) and [`../../src/goldsrc_gym/video_priors/`](../../src/goldsrc_gym/video_priors/).
 
+## 0. What Is Implemented
+
+- `CampaignRLTrainer` trains a small recurrent NumPy policy. Gradients do not flow back through time, so it cannot learn tasks that need long memory.
+- `build_recurrent_actor_critic` defines a PyTorch LSTM network. The trainer does not use it yet.
+- `Go-Explore` restarts work in the procedural rooms only. Engine workers provide no snapshots yet.
+- The video pipeline is experimental and has only been tried on frames from the procedural rooms.
+
 ## 1. Taint-Gated Combined Reward Function
 
 At decision step $t$ (4 lockstep `100 Hz` ticks = `25 Hz`), given monotonic taint $\tau_t \in \{0, 1\}$ and taint transition indicator $\Delta \tau_t = \max(0, \tau_t - \tau_{t-1})$:
@@ -21,4 +28,4 @@ $$r_t = (1 - \tau_t)\Big[r^{\text{ext}}_t + \beta \, r^{\text{RND}}_t + \gamma_E
 
 1. **Speedrun Anomaly Filter (`speedrun_filter.py`):** Rejects video segments exhibiting bunnyhop air-strafe bursts, explosive boost impulses, or abnormal map-completion times so QA policies learn legitimate trigger paths rather than speedrun skips.
 2. **`VPT` Inverse Dynamics (`idm_vpt.py`):** Predicts `(Move, Buttons, DeltaAngles)` from consecutive frames $(o_{t-1}, o_t, o_{t+1})$, trained purely on self-collected domain-randomized procedural gym rollouts.
-3. **128-D `VIP + RayCLIP` Shared Latent Space (`vip_rayclip.py`):** Contrastively aligns `160x120` RGB frames and `64x36` 3D RayGrids onto unit-norm 128-D structural vectors so `--backend=null` headless workers (`12,800+` steps/sec) evaluate $\Phi(s_t) = \max_k \langle f_{\text{ray}}(s_t), z^{\text{vid}}_k \rangle$ with zero GPU rendering cost during rollout.
+3. **128-D `VIP + RayCLIP` Shared Latent Space (`vip_rayclip.py`):** Aligns `160x120` RGB frames and `64x36` 3D RayGrids onto unit-norm 128-D vectors with ridge regression, so workers without a GPU can evaluate $\Phi(s_t) = \max_k \langle f_{\text{ray}}(s_t), z^{\text{vid}}_k \rangle$.
