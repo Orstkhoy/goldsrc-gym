@@ -2,7 +2,9 @@
 
 > Back to [**Documentation Hub (`docs/README.md`)**](../README.md) · Authoritative C header: [`../../protocol/qa_shm_abi.h`](../../protocol/qa_shm_abi.h) · Python binding: [`../../src/goldsrc_gym/protocol/shm_layout.py`](../../src/goldsrc_gym/protocol/shm_layout.py).
 
-> **Status:** `goldsrc-reborn` does not implement this protocol yet. The procedural rooms write the same slot, but scale `ray_depth_q16` to `0..1024` units instead of the `0..4096` specified here.
+> **Status:** `gsr_qa_worker` in `goldsrc-reborn` implements the shared memory part. It does not provide surface classes, luminance, RGB frames, script fallback counters, platform drift, HUD counters or the control RPC yet. Those fields stay zero, except `hud_scope_quads_drawn`, which stays 1.
+>
+> The low nibble of `ray_mat_entity` is 0 for nothing, 1 for the world, 2 for a brush entity and 3 for a character. The procedural rooms scale `ray_depth_q16` to `0..1024` units instead of the `0..4096` specified here.
 
 ## 1. Design Goals
 

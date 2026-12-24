@@ -16,9 +16,11 @@ import numpy as np
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
+from goldsrc_gym.envs.campaign_env import CampaignEnv
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool
+from goldsrc_gym.oracle.issue_exporter import format_issue_bundle_json
 from goldsrc_gym.procedural_gyms.specs import PROCEDURAL_GYM_SPECS, list_procedural_gyms
 from goldsrc_gym.protocol.shm_layout import (
     EXPECTED_BLOCK_OFFSETS,
@@ -153,6 +155,62 @@ def _cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_campaign(args: argparse.Namespace) -> int:
+    """Train on a real map, or only evaluate with `--steps 0 --policy <file>`."""
+    if not is_torch_available():
+        print('[ERROR] This needs PyTorch: pip install "goldsrc-gym[rl]"', file=sys.stderr)
+        return 1
+    from goldsrc_gym.agents import campaign_ppo as ppo
+
+    root = _default_cache_root() / "campaign"
+    policy_path = pathlib.Path(args.policy).expanduser() if args.policy else root / f"{args.map_stem}.pt"
+    config = EngineWorkerConfig(
+        engine_binary=pathlib.Path(args.engine_bin),
+        game_dir=pathlib.Path(args.game_dir),
+        initial_map=args.map_stem,
+    )
+    env = CampaignEnv(EngineWorkerPool(args.workers, config, seed=args.seed), episode_steps=args.episode_steps)
+    try:
+        policy = ppo.load_policy(policy_path) if policy_path.is_file() and (args.resume or args.steps == 0) else None
+        if args.steps == 0 and policy is None:
+            print(f"[ERROR] No trained policy at {policy_path}", file=sys.stderr)
+            return 1
+        if args.steps > 0:
+            policy = ppo.train_campaign(
+                env,
+                ppo.CampaignPpoConfig(total_steps=args.steps, seed=args.seed),
+                policy=policy,
+                on_progress=lambda p: print(
+                    f"[TRAIN] decisions={p['steps']:,.0f} places={p['cells']:.0f} maps={p['maps']:.2f} "
+                    f"deaths={p['deaths']:.2f} ({p['steps_per_s']:,.0f}/s)",
+                    flush=True,
+                ),
+            )
+            print(f"[TRAIN] saved {ppo.save_policy(policy, policy_path)}")
+
+        print(f"[EVAL] map={args.map_stem} workers={args.workers} rounds={args.eval_rounds}")
+        players = {
+            "policy": ppo.policy_player(policy, args.seed + 1),
+            "random actions": ppo.random_player(args.seed + 1),
+            "scripted explorer": ppo.scripted_player(args.seed + 1),
+        }
+        for label, choose in players.items():
+            episodes = ppo.play(env, choose, rounds=args.eval_rounds)
+            places = [e.cells for e in episodes]
+            print(
+                f"  {label:<18} places={np.mean(places):.0f} (min {min(places)}, max {max(places)}) "
+                f"maps={np.mean([len(e.maps) for e in episodes]):.2f} deaths={sum(e.died for e in episodes)}"
+            )
+        for finding, trace in env.findings.values():
+            out = root / "findings" / f"{finding.map_stem}_{finding.rule_id}.json".lower()
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(format_issue_bundle_json(finding, seed=args.seed, minimal_trace=trace), encoding="utf-8")
+            print(f"[BUG] {finding.rule_id} on {finding.map_stem}: {finding.summary} -> {out}")
+    finally:
+        env.close()
+    return 0
+
+
 def _cmd_train_priors(episodes_per_gym: int, out_path: str | None, seed: int) -> int:
     prev_list: list[Observation] = []
     act_list: list[ActionCmd] = []
@@ -265,6 +323,18 @@ def main(argv: list[str] | None = None) -> int:
     p_train.add_argument("--map-stem", default="c0a0")
     p_train.add_argument("--rhi-backend", default="null")
 
+    p_camp = sub.add_parser("campaign", help="Learn to explore a real Half-Life map in the engine (needs PyTorch)")
+    p_camp.add_argument("--engine-bin", required=True, help="Path to gsr_qa_worker")
+    p_camp.add_argument("--game-dir", required=True, help="Your Half-Life folder")
+    p_camp.add_argument("--map-stem", default="c1a0")
+    p_camp.add_argument("--steps", type=int, default=1_000_000, help="Decisions to train for. 0 only evaluates")
+    p_camp.add_argument("--workers", type=int, default=16)
+    p_camp.add_argument("--episode-steps", type=int, default=750, help="Decisions per episode (750 = 60 s of game time)")
+    p_camp.add_argument("--eval-rounds", type=int, default=2)
+    p_camp.add_argument("--policy", default=None, help="Policy file to write, and to read with --resume or --steps 0")
+    p_camp.add_argument("--resume", action="store_true", help="Continue training the existing policy file")
+    p_camp.add_argument("--seed", type=int, default=0)
+
     p_priors = sub.add_parser("train-priors", help="Fit cross-modal RayCLIP + VPT Inverse Dynamics priors")
     p_priors.add_argument("--episodes-per-gym", type=int, default=2)
     p_priors.add_argument("--out", default=None)
@@ -293,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_bench(args.workers, args.steps, args.gym)
     if args.command == "train":
         return _cmd_train(args)
+    if args.command == "campaign":
+        return _cmd_campaign(args)
     if args.command == "train-priors":
         return _cmd_train_priors(args.episodes_per_gym, args.out, args.seed)
     if args.command == "eval":

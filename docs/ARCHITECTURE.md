@@ -28,7 +28,7 @@ Every module inside `src/goldsrc_gym/` occupies an explicit rank in an acyclic d
 
 ## 2. Dual-Plane Engine Bridge (Zero `engine_ffi.h` Churn)
 
-> The Python side exists. The engine side does not, and is planned for `v0.2.0`.
+> The hot data plane is implemented by `gsr_qa_worker` in `goldsrc-reborn`. The control plane is not implemented yet.
 
 To avoid coupling RL research iterations to `Orstkhoy/goldsrc-reborn`'s Windows Rust launcher C-ABI (`engine_ffi.h`), `goldsrc-gym` communicates with `goldsrc_reborn` workers across two planes:
 
