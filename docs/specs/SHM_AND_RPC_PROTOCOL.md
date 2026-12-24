@@ -2,6 +2,8 @@
 
 > Back to [**Documentation Hub (`docs/README.md`)**](../README.md) · Authoritative C header: [`../../protocol/qa_shm_abi.h`](../../protocol/qa_shm_abi.h) · Python binding: [`../../src/goldsrc_gym/protocol/shm_layout.py`](../../src/goldsrc_gym/protocol/shm_layout.py).
 
+> **Status:** `goldsrc-reborn` does not implement this protocol yet. The procedural rooms write the same slot, but scale `ray_depth_q16` to `0..1024` units instead of the `0..4096` specified here.
+
 ## 1. Design Goals
 
 1. **Zero JSON Overhead in the `100 Hz` Loop:** All per-step inputs (`UserCmd`, `step_ticks`) and outputs (proprioception, taint/watchdog counters, `64x36` 3D RayGrid, `160x120` RGB frame) live in a single fixed-size **`67,136`-byte** (`1,049 x 64B` cache lines) little-endian memory-mapped struct (`GsrQaShmSlot`).

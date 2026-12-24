@@ -17,8 +17,8 @@
 - Wire `protocol/qa_shm_abi.h` directly into `Orstkhoy/goldsrc-reborn` via 3 tight prep PRs:
   1. Split `world_simulation.cpp` (`1,346L` → `< 950L` + `world_sim_npcs.cpp`), expose `npc_script_stuck_tp` / `npc_script_timeout` counters + `sv_strict_scripts 0/1`.
   2. Complete bit-exact `GSR_SAVE_V1` round-trip state parity (`spread_rng_`, `has_longjump`, `multisources_`, `pending_transition_`).
-  3. Land default-off `--qa-shm` / `--qa-rpc` `QaHarness` with `64x36` CPU RayGrid and optional `160x120` offscreen RHI downsample.
-- Connect `EngineWorkerPool` (`goldsrc_gym.envs`, shipped in `v0.1.1`) directly to live `goldsrc_reborn --qa-shm` builds across 64+ parallel campaign workers.
+  3. Land the `QaHarness` as a separate worker program with a `64x36` CPU RayGrid and optional `160x120` offscreen RHI downsample. It cannot be a flag of the normal game, because `--headless` runs one frame and exits.
+- Connect `EngineWorkerPool` (`goldsrc_gym.envs`, shipped in `v0.1.1`) to that worker program across 64+ parallel campaign workers.
 
 ### `v0.3.0` — Pre-Trained Procedural Checkpoints, PufferLib Cython Fast-Path & Full `c0a0`–`c2a4` Benchmarks
 - Train and publish clean-room MIT baseline weights pre-trained exclusively on the 8 procedural BSP30 skill gyms (safe `safetensors` format).

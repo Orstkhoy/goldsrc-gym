@@ -411,39 +411,3 @@ class CampaignRLTrainer:
             encoding="utf-8",
         )
         return md_path, js_path
-
-
-def evaluate_checkpoint(
-    checkpoint_path: pathlib.Path,
-    *,
-    gym_id: str = "crouch_jump",
-    episodes: int = 4,
-    seed: int = 2026,
-) -> dict[str, Any]:
-    policy = RecurrentNumpyPpoPolicy.load_npz(checkpoint_path)
-    env = GoldSrcGymEnv(gym_id=gym_id, seed=seed)
-    rng = np.random.default_rng(seed)
-    total_reward = 0.0
-    goals_cleared = 0
-    try:
-        for ep in range(episodes):
-            obs, _ = env.reset(seed=seed + ep)
-            h = np.zeros((1, policy.hidden_dim), dtype=np.float32)
-            for _ in range(260):
-                feat = extract_policy_feature_vector(obs)[None, :]
-                act_idx, _, _, h = policy.step_batch(feat, h, rng, greedy=True)
-                obs, r, done, _ = env.step(ACTION_PALETTE[int(act_idx[0])])
-                total_reward += r
-                if done:
-                    if r >= 4.0:
-                        goals_cleared += 1
-                    break
-    finally:
-        env.close()
-
-    return {
-        "gym_id": gym_id,
-        "episodes": episodes,
-        "mean_reward": total_reward / float(max(1, episodes)),
-        "goals_cleared": goals_cleared,
-    }

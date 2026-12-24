@@ -13,8 +13,9 @@ import sys
 import time
 import numpy as np
 
+from goldsrc_gym.agents.evaluation import evaluate_checkpoint
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
-from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig, evaluate_checkpoint
+from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool
@@ -173,10 +174,14 @@ def _cmd_train_priors(episodes_per_gym: int, out_path: str | None, seed: int) ->
 
 def _cmd_eval(checkpoint: str, gym_id: str, episodes: int, seed: int) -> int:
     res = evaluate_checkpoint(pathlib.Path(checkpoint), gym_id=gym_id, episodes=episodes, seed=seed)
-    print(
-        f"[EVAL] gym={res['gym_id']} episodes={res['episodes']} "
-        f"mean_reward={res['mean_reward']:.3f} goals_cleared={res['goals_cleared']}"
-    )
+    print(f"[EVAL] gym={res['gym_id']} episodes={res['episodes']}")
+    for score in (res["score"], *res["baselines"]):
+        steps = "-" if score.mean_steps_to_goal is None else f"{score.mean_steps_to_goal:.0f}"
+        print(
+            f"  {score.label:<16} goals={score.goals_cleared}/{score.episodes} "
+            f"steps_to_goal={steps:<4} mean_reward={score.mean_reward:.3f}"
+        )
+    print(f"  beats both baselines: {'yes' if res['beats_baselines'] else 'no'}")
     return 0
 
 
@@ -244,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     p_priors.add_argument("--out", default=None)
     p_priors.add_argument("--seed", type=int, default=2026)
 
-    p_eval = sub.add_parser("eval", help="Evaluate a saved policy .npz checkpoint")
+    p_eval = sub.add_parser("eval", help="Evaluate a saved policy .npz checkpoint against simple baselines")
     p_eval.add_argument("checkpoint", help="Path to saved policy .npz")
     p_eval.add_argument("--gym", default="crouch_jump")
     p_eval.add_argument("--episodes", type=int, default=4)

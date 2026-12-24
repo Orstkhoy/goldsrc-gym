@@ -2,22 +2,29 @@
 
 > Back to [**Documentation Hub (`docs/README.md`)**](../README.md) · Implementation: [`../../src/goldsrc_gym/procedural_gyms/`](../../src/goldsrc_gym/procedural_gyms/).
 
-To ensure `goldsrc-gym` is 100% legal under the MIT License, runnable in CI/Colab with **zero Valve files**, and able to solve cold-start exploration before an agent touches `c0a0`–`c5a1`, the package ships **eight parameterized clean-room Half-Life skill chambers**:
+The package ships **eight small clean-room skill rooms** that need no Valve files. They are a quick, deterministic simulation in Python, not real maps: a corridor with one obstacle between the start and the goal. Their main jobs are testing the bug watchdogs and smoke-testing training.
 
-| Gym ID | Core Half-Life Mechanic Taught | Domain-Randomized Parameters | Campaign Chapters Accelerated |
+| Gym ID | Obstacle | What clears it | Campaign mechanic it stands for |
 | :--- | :--- | :--- | :--- |
-| `crouch_jump` | `Hull 1` (`72u`) → `Hull 3` (`36u`) air-duck ledge & vent entry | Ledge height (`36..54u`), approach run-up, vent depth | `c1a0d`, `c1a1`, `c1a2`, vents across all chapters |
-| `crate_bridge` | `func_pushable` `+use` pulling/pushing to bridge floor hazards | Pit width (`64..128u`), crate start offset, friction | `t0a0b`, `c1a1f`, `c1a3`, `c2a4` |
-| `button_relay` | Pressing `func_button` & remembering remote timed `func_door` | Corridor distance, door hold timer (`4..12s`), distractor alcoves | `c1a0`, `c2a4e` Blast Pit, `c3a2` Lambda Core |
-| `ladder_climb` | Vertical `func_ladder` attachment, look-pitch climb & top dismount | Shaft height (`128..384u`), exit balcony side | `c1a1c`, `c1a4`, `c2a2`, `c2a5` |
-| `moving_tram` | Boarding & riding moving `func_tracktrain` without falling off | Platform speed (`80..220u/s`), Lateral turns, stop gate | `c0a0`–`c0a0e`, `c2a2` On A Rail |
-| `breakable_vent` | Melee/weapon breaking `func_breakable` grates blocking exits | Grate HP (`15..60`), ammo budget, dark alcove luminance | `c1a0e`, `c1a2`, `c2a3` |
-| `ally_scanner_escort` | `+use` recruiting an NPC ally to unlock a retinal scanner door | Escort distance (`160..420u`), doorway choke width | `c0a0e`, `c1a0`, `c1a3`, `c3a2` |
-| `tactical_arena` | Cover strafing, wall health/HEV chargers, reload timing & aim | Enemy count (`1..3`), cover pillars, charger reserve | `c1a3` We've Got Hostiles onward |
+| `crouch_jump` | Ledge | Crossing it ducked and at least 24 units up | Crouch-jumping into vents |
+| `crate_bridge` | Pit | Moving or using next to the crate for about a second | `func_pushable` |
+| `button_relay` | Door | `+use` near the button. The door stays open | `func_button`, `func_door` |
+| `ladder_climb` | Ladder shaft | Climbing 160 units while walking forward | `func_ladder` |
+| `moving_tram` | None that blocks | Riding or walking to the goal | `func_tracktrain` |
+| `breakable_vent` | Grate | Two attack ticks close to it | `func_breakable` |
+| `ally_scanner_escort` | Scanner door | `+use` on the ally, then waiting for it to arrive | NPC following and scanners |
+| `tactical_arena` | One target | Two shots. It never shoots back | Combat |
+
+## Limits
+
+- Only the obstacle's position varies, by up to 12 units. Sizes, timers, health and enemy counts are fixed.
+- The player cannot lose health or die.
+- Random input solves nearly every episode, so clearing a room does not show that a policy learned anything. `goldsrc-gym eval` prints the baselines to compare with.
+- Varied rooms built as real maps in the engine are planned for `v0.3.0`.
 
 ## Synthetic QA Fault Injection Mode
 
-Every procedural chamber supports deterministic **fault injection flags** (`FaultInjectionConfig`) so unit tests and CI can verify that `goldsrc_gym.oracle` catches real engine regressions with 100% recall and 0% false positives:
+Every procedural chamber supports deterministic **fault injection flags** (`FaultInjectionConfig`) so unit tests and CI can verify that `goldsrc_gym.oracle` reports each of these synthetic faults:
 - `inject_platform_slip` (simulates `#37` tram carry drift)
 - `inject_npc_stuck_teleport` (simulates `#38` `1.5s` silent NPC warp)
 - `inject_dead_button` (simulates `#64` unresponsive `+use` button)
