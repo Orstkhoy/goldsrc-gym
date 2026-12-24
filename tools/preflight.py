@@ -34,7 +34,8 @@ DAG_RANKS: dict[str, int] = {
     "envs": 4,
     "video_priors": 5,
     "agents": 6,
-    "cli": 7,
+    "panel": 7,
+    "cli": 8,
 }
 
 # Explicit allowed dependency set per layer (even tighter than numeric rank!)
@@ -46,7 +47,8 @@ ALLOWED_DEPS: dict[str, set[str]] = {
     "envs": {"types", "protocol", "procedural_gyms", "oracle"},
     "video_priors": {"types"},
     "agents": {"types", "envs", "oracle", "video_priors"},
-    "cli": {"types", "protocol", "procedural_gyms", "oracle", "envs", "video_priors", "agents"},
+    "panel": {"types", "protocol", "envs"},
+    "cli": {"types", "protocol", "procedural_gyms", "oracle", "envs", "video_priors", "agents", "panel"},
 }
 
 FORBIDDEN_ASSET_EXTS = {

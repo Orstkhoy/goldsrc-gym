@@ -22,7 +22,8 @@ Every module inside `src/goldsrc_gym/` occupies an explicit rank in an acyclic d
 | `4` | `goldsrc_gym.envs` | `types`, `protocol`, `procedural_gyms`, `oracle` | `GoldSrcGymEnv` (Gymnasium API compatible) and vectorized `GoldSrcVectorEnv` batch runner |
 | `5` | `goldsrc_gym.video_priors` | `types` | Speedrun optical/velocity anomaly filter, 128-D `VIP + RayCLIP` latent bridge, `VPT` IDM interface, local `.npz` cache |
 | `6` | `goldsrc_gym.agents` | `types`, `envs`, `oracle`, `video_priors` | `TaintGatedRewardShaper`, `GoExploreFrontierPool`, `RndE3bCuriosity`, `CampaignRLTrainer` (NumPy), checkpoint evaluation against baselines, and a PyTorch LSTM network that is not connected yet |
-| `7` | `goldsrc_gym.cli` | *all lower ranks* | `goldsrc-gym` CLI (`doctor`, `list-gyms`, `verify-abi`, `bench`, `train`, `train-priors`, `eval`, `ingest-video`) |
+| `7` | `goldsrc_gym.panel` | `types`, `protocol`, `envs` | Local control panel: shows what each engine sees and does, and can pause or stop a run |
+| `8` | `goldsrc_gym.cli` | *all lower ranks* | `goldsrc-gym` CLI (`doctor`, `list-gyms`, `verify-abi`, `bench`, `train`, `train-priors`, `eval`, `ingest-video`) |
 
 ---
 

@@ -125,6 +125,8 @@ def train_campaign(
             obs, reward, died, time_up = env.step(action.numpy())
             rewards[t] = torch.from_numpy(reward)
             ends[t] = torch.from_numpy(died.astype(np.float32))
+            if env.live is not None and env.live.stop_requested:
+                return policy
             if time_up:
                 # Running out of time is not a failure, so count what the last state was still worth
                 with torch.no_grad():
@@ -144,6 +146,8 @@ def train_campaign(
             advantages[t] = running
             next_value = value_t[t]
 
+        if env.live is not None:
+            env.live.publish(steps=(update + 1) * T * N)
         batch = [torch.cat(x) for x in (views, memories, bodies, actions, log_probs)]
         adv = advantages.reshape(-1)
         returns = adv + value_t.reshape(-1)
@@ -164,17 +168,21 @@ def train_campaign(
                 entropy_sum += float(entropy.detach())
 
         recent = env.finished[seen:]
-        if on_progress is not None and recent:
+        if recent:
             seen = len(env.finished)
             steps = (update + 1) * T * N
-            on_progress({
+            progress = {
                 "steps": steps,
                 "cells": float(np.mean([e.cells for e in recent])),
                 "maps": float(np.mean([len(e.maps) for e in recent])),
                 "deaths": float(np.mean([e.died for e in recent])),
                 "entropy": entropy_sum / (cfg.epochs * cfg.minibatches),
                 "steps_per_s": steps / (time.perf_counter() - started),
-            })
+            }
+            if env.live is not None:
+                env.live.state["history"].append({k: round(v, 3) for k, v in progress.items()})
+            if on_progress is not None:
+                on_progress(progress)
     return policy
 
 
@@ -221,12 +229,14 @@ def scripted_player(seed: int) -> Chooser:
 
 
 def play(env: CampaignEnv, choose: Chooser, *, rounds: int = 1) -> list[EpisodeStats]:
-    """Play full episodes and return their statistics."""
+    """Play full episodes and return their statistics. Ends early when a stop was requested."""
     first = len(env.finished)
     for _ in range(rounds):
         obs, time_up = env.reset(), False
         while not time_up:
             obs, _, _, time_up = env.step(choose(obs))
+            if env.live is not None and env.live.stop_requested:
+                return env.finished[first:]
     return env.finished[first:]
 
 

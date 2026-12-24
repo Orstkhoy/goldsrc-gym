@@ -106,6 +106,8 @@ pip install -e ".[rl]"
 goldsrc-gym campaign --engine-bin path/to/gsr_qa_worker --game-dir "path/to/Half-Life" --map-stem c1a0
 ```
 
+While it runs, `goldsrc-gym panel` opens a control panel in your browser. It shows what every engine sees and does, a floor plan, the learning curve and the bugs found, and can pause or stop the training. It is only reachable from your own computer.
+
 This trains for a million decisions, then compares the policy with random input and with a scripted explorer that never learns. Game files are only read from your installation.
 
 ### Minimal Python Example

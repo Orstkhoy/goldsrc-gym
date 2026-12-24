@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.worker_pool import EngineWorkerPool
 from goldsrc_gym.types import ActionCmd, BugFinding, ButtonMask, LocomotionFlags, Observation
 
@@ -95,8 +96,10 @@ class CampaignEnv:
         episode_steps: int = 750,
         step_ticks: int = 8,
         rewards: CampaignRewards | None = None,
+        live: LiveRun | None = None,
     ) -> None:
         self.pool = pool
+        self.live = live
         self.num_envs = pool.num_envs
         self.episode_steps = int(episode_steps)
         self.step_ticks = int(step_ticks)
@@ -143,11 +146,32 @@ class CampaignEnv:
                 self._players[i] = player = _Player()
                 stem = self.pool.workers[i].shm.buffer.read_oracle_telemetry().map_stem
                 self._visit(player, observations[i], stem)
+        if self.live is not None:
+            self._report(self.live)
         time_up = self._steps >= self.episode_steps
         if time_up:
             for player in self._players:
                 self._finish(player, died=False)
         return self._encode(observations), rewards, dones, time_up
+
+    def _report(self, live: LiveRun) -> None:
+        live.tick(
+            episode_step=self._steps,
+            engines=[
+                {
+                    "places": len(player.visited),
+                    "maps": player.maps,
+                    "since_new": player.steps_since_new,
+                    "crashes": worker.crash_count,
+                    "disabled": worker.disabled_reason is not None,
+                }
+                for player, worker in zip(self._players, self.pool.workers)
+            ],
+            bugs=[
+                {"rule": f.rule_id, "map": f.map_stem, "summary": f.summary, "at": [round(v) for v in f.origin_g]}
+                for f, _ in self.findings.values()
+            ],
+        )
 
     def _finish(self, player: _Player, *, died: bool) -> None:
         self.finished.append(EpisodeStats(cells=len(player.visited), maps=tuple(player.maps), died=died))

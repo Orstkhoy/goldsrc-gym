@@ -11,12 +11,14 @@ import pathlib
 import platform
 import sys
 import time
+import webbrowser
 import numpy as np
 
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
 from goldsrc_gym.envs.campaign_env import CampaignEnv
+from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool
@@ -169,13 +171,38 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
         game_dir=pathlib.Path(args.game_dir),
         initial_map=args.map_stem,
     )
-    env = CampaignEnv(EngineWorkerPool(args.workers, config, seed=args.seed), episode_steps=args.episode_steps)
+    pool = EngineWorkerPool(args.workers, config, seed=args.seed)
+    live = LiveRun([w.shm_name for w in pool.workers], map=args.map_stem, total_steps=args.steps)
+    env = CampaignEnv(pool, episode_steps=args.episode_steps, live=live)
+    print("[INFO] Watch it live with: goldsrc-gym panel", flush=True)
+
+    def score(status: str, label: str, choose: ppo.Chooser) -> float:
+        live.publish(status=status)
+        episodes = ppo.play(env, choose, rounds=args.eval_rounds)
+        if live.stop_requested:
+            return 0.0
+        places = [e.cells for e in episodes]
+        print(
+            f"[EVAL] {label:<18} places={np.mean(places):.0f} (min {min(places)}, max {max(places)}) "
+            f"maps={np.mean([len(e.maps) for e in episodes]):.2f} deaths={sum(e.died for e in episodes)}",
+            flush=True,
+        )
+        return float(np.mean(places))
+
     try:
         policy = ppo.load_policy(policy_path) if policy_path.is_file() and (args.resume or args.steps == 0) else None
         if args.steps == 0 and policy is None:
             print(f"[ERROR] No trained policy at {policy_path}", file=sys.stderr)
             return 1
+        baselines = {"random input": score("random baseline", "random input", ppo.random_player(args.seed + 1))}
+        live.publish(baselines=baselines)
+        baselines["scripted explorer"] = score("scripted baseline", "scripted explorer", ppo.scripted_player(args.seed + 1))
+        live.publish(baselines=baselines)
+        if live.stop_requested:
+            print("[INFO] Stopped before training. Nothing was saved.")
+            return 0
         if args.steps > 0:
+            live.publish(status="training")
             policy = ppo.train_campaign(
                 env,
                 ppo.CampaignPpoConfig(total_steps=args.steps, seed=args.seed),
@@ -186,28 +213,44 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
                     flush=True,
                 ),
             )
+            if policy_path.is_file():
+                policy_path.replace(policy_path.with_suffix(".previous.pt"))
             print(f"[TRAIN] saved {ppo.save_policy(policy, policy_path)}")
 
-        print(f"[EVAL] map={args.map_stem} workers={args.workers} rounds={args.eval_rounds}")
-        players = {
-            "policy": ppo.policy_player(policy, args.seed + 1),
-            "random actions": ppo.random_player(args.seed + 1),
-            "scripted explorer": ppo.scripted_player(args.seed + 1),
-        }
-        for label, choose in players.items():
-            episodes = ppo.play(env, choose, rounds=args.eval_rounds)
-            places = [e.cells for e in episodes]
-            print(
-                f"  {label:<18} places={np.mean(places):.0f} (min {min(places)}, max {max(places)}) "
-                f"maps={np.mean([len(e.maps) for e in episodes]):.2f} deaths={sum(e.died for e in episodes)}"
-            )
+        reached = 0.0 if live.stop_requested else score("final test", "policy", ppo.policy_player(policy, args.seed + 1))
+        if not live.stop_requested:
+            print(f"[EVAL] beats both baselines: {'yes' if reached > max(baselines.values()) else 'no'}")
         for finding, trace in env.findings.values():
             out = root / "findings" / f"{finding.map_stem}_{finding.rule_id}.json".lower()
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(format_issue_bundle_json(finding, seed=args.seed, minimal_trace=trace), encoding="utf-8")
             print(f"[BUG] {finding.rule_id} on {finding.map_stem}: {finding.summary} -> {out}")
     finally:
+        live.close()
         env.close()
+    return 0
+
+
+def _cmd_panel(port: int, open_browser: bool) -> int:
+    from goldsrc_gym.panel import PanelServer, RunWatcher
+
+    watcher = RunWatcher()
+    try:
+        server = PanelServer(watcher, port)
+    except OSError as exc:
+        print(f"[ERROR] Port {port} cannot be used ({exc}). Try another one with --port.", file=sys.stderr)
+        return 1
+    watcher.start()
+    print(f"[PANEL] {server.url} (Ctrl+C to close, training goes on)", flush=True)
+    if open_browser:
+        webbrowser.open(server.url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        watcher.close()
     return 0
 
 
@@ -335,6 +378,10 @@ def main(argv: list[str] | None = None) -> int:
     p_camp.add_argument("--resume", action="store_true", help="Continue training the existing policy file")
     p_camp.add_argument("--seed", type=int, default=0)
 
+    p_panel = sub.add_parser("panel", help="Open the control panel for a running campaign training")
+    p_panel.add_argument("--port", type=int, default=8765)
+    p_panel.add_argument("--no-browser", action="store_true", help="Only print the address")
+
     p_priors = sub.add_parser("train-priors", help="Fit cross-modal RayCLIP + VPT Inverse Dynamics priors")
     p_priors.add_argument("--episodes-per-gym", type=int, default=2)
     p_priors.add_argument("--out", default=None)
@@ -365,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_train(args)
     if args.command == "campaign":
         return _cmd_campaign(args)
+    if args.command == "panel":
+        return _cmd_panel(args.port, not args.no_browser)
     if args.command == "train-priors":
         return _cmd_train_priors(args.episodes_per_gym, args.out, args.seed)
     if args.command == "eval":

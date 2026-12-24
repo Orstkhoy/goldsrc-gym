@@ -153,6 +153,7 @@ class EngineWorkerHandle:
                 f"--qa-shm={self.shm_name}",
                 f"--qa-rpc=127.0.0.1:{self.rpc_port}",
                 f"--map={self.config.initial_map}",
+                f"--parent-pid={os.getpid()}",
             ]
         )
         if self.config.game_dir is not None:
