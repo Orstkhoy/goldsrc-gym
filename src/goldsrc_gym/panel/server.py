@@ -19,15 +19,13 @@ from typing import Any
 import numpy as np
 
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
+from goldsrc_gym.panel.atlas import Atlas
 from goldsrc_gym.panel.inbox import BugInbox
 from goldsrc_gym.protocol.shm_named import NamedSharedMemorySlot
 
 PAGE = pathlib.Path(__file__).with_name("panel.html")
 SAMPLE_S = 0.04  # engines run many times faster than real time
 STALE_S = 15.0  # policy updates and map loads take a few seconds
-PLAN_UNITS = 16.0  # size of one square of the floor plan
-WALL_RANGE = 1200.0
-FOV_X_DEG = 90.0
 ACTIONS = ("pause", "resume", "stop")
 
 
@@ -47,7 +45,8 @@ class _EngineView:
 class RunWatcher:
     """Finds the newest run, samples its engines, and draws a floor plan from what they see."""
 
-    def __init__(self, runs_dir: pathlib.Path | None = None) -> None:
+    def __init__(self, runs_dir: pathlib.Path | None = None, atlas: Atlas | None = None) -> None:
+        self.atlas = atlas or Atlas()
         self.runs_dir = runs_dir or default_runs_dir()
         self._lock = threading.Lock()
         self._run_file: pathlib.Path | None = None
@@ -55,7 +54,6 @@ class RunWatcher:
         self._views: list[_EngineView] = []
         self._segments: list[str] = []
         self._live: list[dict[str, Any]] = []
-        self._plans: dict[str, dict[str, set[tuple[int, int]]]] = {}
         self._closing = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="gsr-panel", daemon=True)
 
@@ -68,6 +66,7 @@ class RunWatcher:
             self._thread.join(2.0)
         with self._lock:
             self._detach()
+            self.atlas.save(force=True)
 
     def _loop(self) -> None:
         while not self._closing.is_set():
@@ -90,7 +89,7 @@ class RunWatcher:
                 return
             if files[0] != self._run_file:
                 self._detach()
-                self._run_file, self._plans = files[0], {}
+                self._run_file = files[0]
             self._run = run
             if not self._is_active():
                 self._detach()
@@ -106,12 +105,14 @@ class RunWatcher:
                     self._detach()
                     return
             self._live = [self._read(view) for view in self._views]
+            self.atlas.save()
 
     def _is_active(self) -> bool:
         return self._run.get("status") != "finished" and time.time() - self._run.get("updated", 0.0) < STALE_S
 
     def _read(self, view: _EngineView) -> dict[str, Any]:
         s = view.shm.buffer.slot
+        request, answer = int(s.req_seq), int(s.ack_seq)
         x, y, z = (float(v) for v in s.origin_g)
         yaw, pitch = float(s.view_angles_deg[0]), float(s.view_angles_deg[1])
         stem = bytes(s.map_stem).split(b"\0", 1)[0].decode("ascii", "replace")
@@ -125,7 +126,11 @@ class RunWatcher:
 
         depth = np.ctypeslib.as_array(s.ray_depth_q16)[::2, ::2].astype(np.float32) * (4096.0 / 65535.0)
         kind = np.ctypeslib.as_array(s.ray_mat_entity)[::2, ::2] & 0x0F
-        self._extend_plan(stem, x, y, yaw, pitch, depth, kind)
+        # Only draw from a finished view. While the engine works, position, map and view may not belong
+        # together, and a replay moves the player without refreshing the view.
+        settled = request == answer == int(s.ack_seq) == int(s.req_seq) and not s.skip_view
+        if settled:
+            self.atlas.extend(stem, (x, y, z), yaw, pitch, depth, kind)
         shade = np.clip(255.0 * np.log1p(depth / 16.0) / np.log1p(256.0), 0, 255).astype(np.uint8)
         return {
             "map": stem,
@@ -149,32 +154,20 @@ class RunWatcher:
             "kind": base64.b64encode(kind.astype(np.uint8).tobytes()).decode("ascii"),
         }
 
-    def _extend_plan(
-        self, stem: str, x: float, y: float, yaw: float, pitch: float, depth: np.ndarray, kind: np.ndarray
-    ) -> None:
-        plan = self._plans.setdefault(stem, {"walls": set(), "visited": set()})
-        plan["visited"].add((int(x // 32), int(y // 32)))
-        if abs(pitch) > 12.0:
-            return
-        row = depth.shape[0] // 2
-        columns = np.arange(depth.shape[1])
-        angle = np.radians(yaw + FOV_X_DEG * (0.5 - (columns + 0.5) / depth.shape[1]))
-        hit = (kind[row] == 1) & (depth[row] < WALL_RANGE)
-        wx = np.floor((x + np.cos(angle) * depth[row])[hit] / PLAN_UNITS).astype(int)
-        wy = np.floor((y + np.sin(angle) * depth[row])[hit] / PLAN_UNITS).astype(int)
-        plan["walls"].update(zip(wx.tolist(), wy.tolist()))
-
     def state(self) -> dict[str, Any]:
         with self._lock:
             if not self._run:
                 return {"run": None, "active": False, "live": []}
             run = {k: v for k, v in self._run.items() if k != "segments"}
-            return {"run": run, "active": self._is_active(), "live": self._live, "maps": sorted(self._plans)}
+            return {"run": run, "active": self._is_active(), "live": self._live}
 
     def plan(self, stem: str) -> dict[str, Any]:
         with self._lock:
-            plan = self._plans.get(stem, {"walls": set(), "visited": set()})
-            return {k: [c for p in v for c in p] for k, v in plan.items()}
+            return self.atlas.plan(stem)
+
+    def maps(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return self.atlas.listing()
 
     def request(self, action: str) -> bool:
         with self._lock:
@@ -232,6 +225,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(200, self.server.watcher.state())
         elif self.path.startswith("/api/plan/"):
             self._json(200, self.server.watcher.plan(self.path.removeprefix("/api/plan/")))
+        elif self.path == "/api/maps":
+            self._json(200, self.server.watcher.maps())
         elif self.path == "/api/bugs" and self.server.inbox is not None:
             self._json(200, self.server.inbox.listing())
         else:

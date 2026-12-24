@@ -1,0 +1,99 @@
+"""
+Rank 7: Remembers how every map looks, as far as the bots have seen it. Kept on disk between sessions.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import os
+import pathlib
+import re
+import time
+from typing import Any
+
+import numpy as np
+
+WALL_UNITS = 16
+PLACE_UNITS = 32
+FLOOR_UNITS = 160.0
+WALL_RANGE = 1200.0
+FOV_X_DEG = 90.0
+MAX_PITCH_DEG = 12.0
+SAVE_EVERY_S = 10.0
+_NAME = re.compile(r"^[a-z0-9_-]{1,31}$")
+
+Cell = tuple[int, int, int]  # x, y, floor
+
+
+def default_atlas_dir() -> pathlib.Path:
+    return pathlib.Path.home() / ".cache" / "goldsrc-gym" / "maps"
+
+
+@dataclass(slots=True)
+class _Plan:
+    walls: set[Cell] = field(default_factory=set)
+    visited: set[Cell] = field(default_factory=set)
+    updated: float = 0.0
+    changed: bool = False
+
+
+class Atlas:
+    """One floor plan per map, drawn from what the bots see at eye height."""
+
+    def __init__(self, folder: pathlib.Path | None = None) -> None:
+        self.folder = folder or default_atlas_dir()
+        self._plans: dict[str, _Plan] = {}
+        self._last_save = time.monotonic()
+        for path in self.folder.glob("*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                cells = {k: {(x, y, z) for x, y, z in zip(*[iter(data[k])] * 3)} for k in ("walls", "visited")}
+                self._plans[path.stem] = _Plan(cells["walls"], cells["visited"], float(data["updated"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # a damaged file only costs one map, which is drawn again
+
+    def extend(
+        self, stem: str, origin: tuple[float, float, float], yaw: float, pitch: float, depth: np.ndarray, kind: np.ndarray
+    ) -> None:
+        """Add one view. `depth` is in units, `kind` 1 is the world itself."""
+        stem = stem.lower()
+        x, y, z = origin
+        if not _NAME.match(stem) or not np.all(np.isfinite([x, y, z, yaw, pitch])):
+            return
+        plan = self._plans.setdefault(stem, _Plan())
+        before = len(plan.walls) + len(plan.visited)
+        floor = int(z // FLOOR_UNITS)
+        plan.visited.add((int(x // PLACE_UNITS), int(y // PLACE_UNITS), floor))
+        if abs(pitch) <= MAX_PITCH_DEG:
+            row = depth.shape[0] // 2
+            columns = np.arange(depth.shape[1])
+            angle = np.radians(yaw + FOV_X_DEG * (0.5 - (columns + 0.5) / depth.shape[1]))
+            hit = (kind[row] == 1) & (depth[row] < WALL_RANGE)
+            wx = np.floor((x + np.cos(angle) * depth[row])[hit] / WALL_UNITS).astype(int)
+            wy = np.floor((y + np.sin(angle) * depth[row])[hit] / WALL_UNITS).astype(int)
+            plan.walls.update((a, b, floor) for a, b in zip(wx.tolist(), wy.tolist()))
+        if len(plan.walls) + len(plan.visited) != before:
+            plan.changed, plan.updated = True, time.time()
+
+    def save(self, *, force: bool = False) -> None:
+        if not force and time.monotonic() - self._last_save < SAVE_EVERY_S:
+            return
+        self._last_save = time.monotonic()
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for stem, plan in self._plans.items():
+            if not plan.changed:
+                continue
+            tmp = self.folder / f"{stem}.tmp"
+            tmp.write_text(json.dumps(self.plan(stem) | {"updated": plan.updated}), encoding="utf-8")
+            os.replace(tmp, self.folder / f"{stem}.json")
+            plan.changed = False
+
+    def plan(self, stem: str) -> dict[str, Any]:
+        plan = self._plans.get(stem, _Plan())
+        return {"walls": [c for cell in plan.walls for c in cell], "visited": [c for cell in plan.visited for c in cell]}
+
+    def listing(self) -> list[dict[str, Any]]:
+        return [
+            {"map": stem, "places": len(p.visited), "updated": round(p.updated)} for stem, p in sorted(self._plans.items())
+        ]

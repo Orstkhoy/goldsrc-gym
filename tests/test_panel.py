@@ -15,7 +15,7 @@ import uuid
 import numpy as np
 
 from goldsrc_gym.envs.live_run import LiveRun
-from goldsrc_gym.panel import PanelServer, RunWatcher
+from goldsrc_gym.panel import Atlas, PanelServer, RunWatcher
 from goldsrc_gym.protocol import NamedSharedMemorySlot
 
 
@@ -28,7 +28,7 @@ class TestPanel(unittest.TestCase):
         self.shm = NamedSharedMemorySlot(name, create=True)
         self.addCleanup(self.shm.close, unlink=True)
         self.live = LiveRun([name], runs_dir=self.dir, map="c1a0", total_steps=1000)
-        self.watcher = RunWatcher(self.dir)
+        self.watcher = RunWatcher(self.dir, Atlas(self.dir / "maps"))
         self.addCleanup(self.watcher.close)
 
     def _place(self, x: float, y: float, yaw: float, depth_units: float, tick: int = 1, stem: bytes = b"c1a0") -> None:
@@ -53,11 +53,43 @@ class TestPanel(unittest.TestCase):
 
     def test_floor_plan_puts_walls_where_the_view_points(self) -> None:
         self._place(0.0, 0.0, 90.0, 512.0)  # looking north
+        np.ctypeslib.as_array(self.shm.buffer.slot.ray_depth_q16)[:, 32:] = 65535  # nothing on the right half
         self.watcher.sample()
-        walls = np.array(self.watcher.plan("c1a0")["walls"]).reshape(-1, 2) * 16
+        walls = np.array(self.watcher.plan("c1a0")["walls"]).reshape(-1, 3) * 16
         self.assertGreater(walls[:, 1].min(), 300)
-        self.assertLess(walls[0, 0], 0)  # the left edge of the view is west
+        self.assertLess(walls[:, 0].max(), 0, "the left half of the view is west")
         self.assertEqual(self.watcher.plan("unknown"), {"walls": [], "visited": []})
+
+    def test_maps_are_remembered_after_a_restart(self) -> None:
+        self._place(0.0, 0.0, 90.0, 512.0)
+        self.watcher.sample()
+        self.watcher.close()
+        again = RunWatcher(self.dir, Atlas(self.dir / "maps"))
+        self.assertEqual([m["map"] for m in again.maps()], ["c1a0"])
+        self.assertEqual(sorted(again.plan("c1a0")["walls"]), sorted(self.watcher.plan("c1a0")["walls"]))
+        (self.dir / "maps" / "broken.json").write_text("{", encoding="utf-8")
+        self.assertEqual(len(Atlas(self.dir / "maps").listing()), 1)
+
+    def test_plan_is_only_drawn_from_finished_views(self) -> None:
+        s = self.shm.buffer.slot
+        self._place(0.0, 0.0, 0.0, 512.0)
+        s.skip_view = 1  # a replay moves the player, but the view is an old one
+        self.watcher.sample()
+        s.skip_view, s.req_seq = 0, int(s.ack_seq) + 1  # the engine is working right now
+        self.watcher.sample()
+        self.assertEqual(self.watcher.maps(), [])
+        s.ack_seq = s.req_seq
+        self.watcher.sample()
+        self.assertEqual(len(self.watcher.maps()), 1)
+
+    def test_floors_are_kept_apart_and_bad_names_ignored(self) -> None:
+        atlas = Atlas(self.dir / "maps")
+        view, kind = np.full((18, 32), 100.0), np.ones((18, 32), dtype=np.uint8)
+        for z in (0.0, 500.0):
+            atlas.extend("c1a0", (0.0, 0.0, z), 0.0, 0.0, view, kind)
+        atlas.extend("../secret", (0.0, 0.0, 0.0), 0.0, 0.0, view, kind)
+        self.assertEqual(set(atlas.plan("c1a0")["visited"][2::3]), {0, 3})
+        self.assertEqual(len(atlas.listing()), 1)
 
     def test_trail_restarts_with_the_episode(self) -> None:
         for tick, x in ((10, 0.0), (20, 50.0), (30, 100.0)):
@@ -122,6 +154,7 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"GoldSrc Gym", page)
         self.assertEqual(ask("GET", "/api/state")[0], 200)
+        self.assertEqual(ask("GET", "/api/maps")[0], 200)
         self.assertEqual(ask("GET", "/api/state", Host="evil.example")[0], 403)
         self.assertEqual(ask("GET", "/../pyproject.toml")[0], 404)
         self.assertEqual(ask("POST", "/api/control/stop")[0], 403)
