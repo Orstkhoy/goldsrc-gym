@@ -74,8 +74,12 @@ class ExamResult:
     def lines(self) -> list[str]:
         out = [f"[EXAM] {a.name:<7} {a.verdict}. {a.title} ({', '.join(a.maps)})" for a in self.answers]
         out.append(f"[EXAM] Control bug: {self.control.verdict}")
-        known = f", and {len(self.healthy_known)} that you already confirmed" if self.healthy_known else ""
-        out.append(f"[EXAM] Healthy engine: {len(self.healthy_reports)} reports{known}")
+        walked_past = sum(a.happened and not a.found for a in self.answers)
+        never_met = sum(not a.happened and a.problem is None for a in self.answers)
+        out.append(f"[EXAM] {walked_past} bugs happened in front of the bots without being noticed, {never_met} never came up")
+        known = f", {len(self.healthy_known)} already confirmed by you" if self.healthy_known else ""
+        out.append(f"[EXAM] Healthy engine: {len(self.healthy_reports)} to judge{known}")
+        out += [f"[EXAM]   {report}" for report in self.healthy_reports]
         out.append(f"[EXAM] {self.game_hours:.1f} hours of game time in {self.minutes:.0f} minutes, engine {self.engine[:7]}")
         out.append(f"[EXAM] Score: {self.score} of {len(self.answers)}" + ("" if self.valid else ". NOT VALID, see above"))
         return out
@@ -97,7 +101,8 @@ def run_exam(
     say: Callable[[str], None] = print,
 ) -> ExamResult:
     """
-    Let the bots hunt with each old bug in turn, always with the same players and seeds.
+    Let the bots hunt with each old bug in turn. Every map is always played by the same players with the same seeds,
+    so the only difference between a question and the healthy engine is the old bug.
 
     `judged` is the user's own inbox. It is only read, to recognise real bugs of today's engine.
     """
@@ -109,25 +114,29 @@ def run_exam(
 
     def sit(
         name: str, maps: Sequence[str], env: dict[str, str], enough: Callable[[BugReport], bool] = lambda _report: False
-    ) -> tuple[BugStore, HuntResult]:
+    ) -> tuple[BugStore, list[HuntResult]]:
         nonlocal game_seconds
         store = BugStore(reports / name)
-        result = hunt(
-            replace(config, env=env), maps, store, seconds=math.inf, rounds=rounds,
-            workers=workers, episode_steps=episode_steps, seed=seed, policy=policy, enough=enough, say=lambda _text: None,
-        )
-        game_seconds += result.game_seconds
-        return store, result
+        results = []
+        for map_stem in maps:  # one by one, because the players depend on how many maps were played before
+            results.append(
+                hunt(
+                    replace(config, env=env), [map_stem], store, seconds=math.inf, rounds=rounds, workers=workers,
+                    episode_steps=episode_steps, seed=seed, policy=policy, enough=enough, say=lambda _text: None,
+                )
+            )
+            game_seconds += results[-1].game_seconds
+        return store, results
 
     # The healthy engine first. Its reports are false alarms, unless they are real bugs of today's engine
     all_maps = list(dict.fromkeys(m for bug in (control, *bugs) for m in bug.maps))
     healthy_env = {SWITCH: "0"}
-    healthy, healthy_result = sit("healthy", all_maps, healthy_env)
+    healthy, healthy_results = sit("healthy", all_maps, healthy_env)
     unknown, known = [], []
     for r in healthy.all():
         mine = judged.find(r.rule, r.map, r.at) if judged is not None else None
         (known if mine is not None and mine.verdict == "real" else unknown).append(f"{r.title} on {r.map} ({r.id})")
-    say(f"[EXAM] Healthy engine: {len(unknown) + len(known)} reports on {len(all_maps)} maps")
+    say(f"[EXAM] Healthy engine: {len(unknown) + len(known)} reported on {len(all_maps)} maps")
 
     def ask(bug: OldBug) -> Answer:
         mark, replay_mark = reports / f"{bug.number}.mark", reports / f"{bug.number}.replay.mark"
@@ -145,11 +154,11 @@ def run_exam(
             (answer.found if because else answer.unrelated).append(f"{report.title} on {report.map} ({report.id})")
             return because
 
-        _, result = sit(str(bug.number), bug.maps, {SWITCH: str(bug.number), MARK: str(mark)}, is_about_it)
-        failed = {**{m: e for m, e in healthy_result.failed_maps.items() if m in bug.maps}, **result.failed_maps}
+        _, results = sit(str(bug.number), bug.maps, {SWITCH: str(bug.number), MARK: str(mark)}, is_about_it)
+        failed = {m: e for r in (*healthy_results, *results) for m, e in r.failed_maps.items() if m in bug.maps}
         if failed and not answer.found:
             answer.problem = "; ".join(f"{m}: {e}" for m, e in failed.items())
-        answer.happened, answer.alarms = mark.exists(), result.alarms
+        answer.happened, answer.alarms = mark.exists(), sum(r.alarms for r in results)
         say(f"[EXAM] {bug.name} {answer.verdict}")
         return answer
 

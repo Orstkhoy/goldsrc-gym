@@ -13,6 +13,7 @@ import unittest
 import unittest.mock
 
 from goldsrc_gym import EngineWorkerConfig
+from goldsrc_gym.agents.bug_hunt import hunt
 from goldsrc_gym.agents.exam import ExamResult, run_exam
 from goldsrc_gym.cli import main
 from goldsrc_gym.envs.bug_store import BugStore
@@ -104,6 +105,14 @@ class TestExam(unittest.TestCase):
     def test_report_without_the_old_bug_in_its_recording_gives_no_point(self) -> None:
         result = self._exam(bug(6))
         self.assertEqual((result.score, len(result.answers[0].unrelated)), (0, 1))
+
+    def test_question_and_healthy_engine_get_the_same_players(self) -> None:
+        with unittest.mock.patch("goldsrc_gym.agents.exam.hunt", wraps=hunt) as played:
+            self._exam(bug(3, "a"), bug(4, "b"), control=2)
+        games = [(call.args[1], call.kwargs["seed"], call.args[0].env["GSR_EXAM_BUG"]) for call in played.call_args_list]
+        self.assertEqual([g[0] for g in games], [["goodmap"], ["a"], ["b"], ["goodmap"], ["a"], ["b"]])
+        self.assertEqual([g[2] for g in games], ["0", "0", "0", "2", "3", "4"])
+        self.assertEqual({g[1] for g in games}, {0})
 
     def test_exam_is_not_valid_if_the_control_bug_is_missed(self) -> None:
         result = self._exam(bug(2), control=5)
