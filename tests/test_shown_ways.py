@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pathlib
 import tempfile
-import time
 import unittest
 
 import numpy as np
@@ -13,6 +12,7 @@ from goldsrc_gym.agents.inner_life import DECISION_S, InnerLife
 from goldsrc_gym.envs import classroom
 from goldsrc_gym.envs.classroom import Classroom, Homework
 from goldsrc_gym.envs.demo_file import MOMENT, DemoPart
+from goldsrc_gym.envs.play_file import read_play
 from goldsrc_gym.envs.ways import DUCK, FRIEND, JUMP, SOMEBODY, STUCK_S, USE, Follower, Way, WayBook, ways_of
 from goldsrc_gym.types import ButtonMask
 from test_aerzu import look
@@ -116,52 +116,103 @@ class TestFollowing(Folder):
         self.assertTrue(any("stuck on my friend's way" in e for e in life.senses.events))
 
 
+def played(maps: list[str], *, rows: int = 300, end: bool = True) -> str:
+    """What GoldSrc Reborn writes while somebody walks straight ahead and presses use once."""
+    out = ["GSR_PLAY 1"]
+    for stem in maps:
+        out.append(f"map {stem}")
+        out += [
+            f"at 10 {i * 4.0} 8 36 400 0 0 90 -5 {int(i > 200)} 1 0 100 1 0 0 {int(ButtonMask.USE) if i in (100, 101) else 0}" for i in range(rows)
+        ]
+    return "\n".join(out + ["end"] * end) + "\n"
+
+
+class TestPlayFile(Folder):
+    def read(self, text: str) -> list[DemoPart]:
+        file = self.dir / "a.gsrplay"
+        file.write_text(text, encoding="utf-8")
+        return read_play(file)
+
+    def test_it_reads_what_the_game_wrote(self) -> None:
+        first, second = self.read(played(["T0a0a", "t0a0b"]))
+        self.assertEqual((first.map, second.map, len(first.moments)), ("t0a0a", "t0a0b", 300))
+        m = first.moments[250]
+        self.assertEqual((list(m["origin"]), float(m["yaw"]), float(m["pitch"]), float(m["eye"])), ([1000.0, 8.0, 36.0], 90.0, -5.0, 12.0))
+        ((_, way), _) = ways_of([first, second], FRIEND)
+        self.assertEqual(int(((way.points[:, 5].astype(int) & USE) > 0).sum()), 1)
+
+    def test_a_damaged_file_gives_what_is_whole(self) -> None:
+        text = played(["t0a0a"], end=False)
+        self.assertEqual(len(self.read(text[:-20])[0].moments), 299)
+        bad = text + "map ../../x\nat 10 nan 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nat 10 1e30 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nat x\n"
+        (part,) = self.read(bad)
+        self.assertEqual((part.map, len(part.moments)), ("t0a0a", 300))
+        with self.assertRaises(ValueError):
+            self.read("HLDEMO")
+
+
+class Game:
+    """Stands in for the running game."""
+
+    def __init__(self) -> None:
+        self.open = True
+
+    def poll(self) -> int | None:
+        return None if self.open else 0
+
+
 class TestClassroom(Folder):
     def setUp(self) -> None:
         super().setUp()
         self.valve = self.dir / "Half-Life" / "valve"
         self.valve.mkdir(parents=True)
-        (self.dir / "steam.exe").write_bytes(b"")
         (self.valve / "old.dem").write_bytes(recording(["c1a0"]))
         self.commands: list[list[str]] = []
-        self.playing = False
+        self.game = Game()
         self.home = self.dir / "aerzu"
         self.home.mkdir()
-        self.room = Classroom(
-            self.home, self.dir / "Half-Life", "valve", ["c1a0", "c1a1"], start=self.commands.append, playing=lambda: self.playing
-        )
+        self.room = self.classroom()
         self.quiet, classroom.QUIET_S = classroom.QUIET_S, 0.0
         self.addCleanup(lambda: setattr(classroom, "QUIET_S", self.quiet))
+
+    def classroom(self, **more: object) -> Classroom:
+        def start(command: list[str]) -> Game:
+            self.commands.append(command)
+            return self.game
+
+        options = {"game_bin": self.dir / "goldsrc_reborn.exe", "start": start, **more}
+        return Classroom(self.home, self.dir / "Half-Life", "valve", ["c1a0", "c1a1"], **options)  # type: ignore[arg-type]
 
     def test_from_the_button_to_what_he_knows(self) -> None:
         homework = Homework(self.home)
         self.assertTrue(self.room.begin())
         self.assertFalse(self.room.begin(), "one lesson at a time")
         (command,) = self.commands
-        self.assertEqual(command[1:5], ["-applaunch", "70", "+map", self.room.state()["map"]])
-        name = command[-1] + ".dem"
-        self.playing = True
+        given = dict(word[2:].split("=", 1) for word in command[1:])
+        self.assertEqual(pathlib.Path(given["map"]), self.valve / "maps" / f"{self.room.state()['map']}.bsp")
+        self.assertEqual((given["base"], given["game"]), (str(self.dir / "Half-Life"), "valve"))
+        file = pathlib.Path(given["record"])
+        file.write_text(played(["c1a0"], end=False), encoding="utf-8")
         self.room.look()
-        self.assertEqual(self.room.state()["status"], "opening")
-        whole = recording(["c1a0", "c1a1"])
-        running = whole[:540] + bytes(4) + whole[544:]  # the list of parts comes last
-        (self.valve / name).write_bytes(running)
-        self.room.look()
-        self.room.look()
-        self.assertEqual(self.room.state()["status"], "recording")
-        self.assertEqual(homework.new(), [])
-        self.playing = False  # the game was closed hard
+        self.assertEqual((self.room.state()["status"], homework.new()), ("recording", []))
+        file.write_text(played(["c1a0", "c1a1"], end=False), encoding="utf-8")
+        self.game.open = False  # closed hard, so the end is missing
         self.room.look()
         state = self.room.state()
-        self.assertEqual((state["status"], state["maps"]), ("learned", ["c1a0", "c1a1"]))
+        self.assertEqual((state["status"], state["maps"], state["seconds"]), ("learned", ["c1a0", "c1a1"], 6))
         self.assertEqual((homework.new(), homework.new()), (["c1a0", "c1a1"], []))
-        self.assertTrue(all(w.who == FRIEND for w in self.room.book.on("c1a0")))
         self.assertEqual(self.room.book.on("c1a0")[0].who, FRIEND)
+        self.assertEqual(self.room.next_map()[0], "c1a0", "both are known, so it starts again")
 
-    def test_old_recordings_are_left_alone_and_new_ones_need_no_button(self) -> None:
+    def test_recordings_of_the_original_game_count_too_but_not_old_ones(self) -> None:
         self.room.look()
         self.assertEqual(self.room.state()["status"], "none")
-        (self.valve / "mine.dem").write_bytes(recording(["c1a1"]))
+        whole = recording(["c1a1"])
+        (self.valve / "mine.dem").write_bytes(whole[:540] + bytes(4) + whole[544:])  # the list of parts comes last
+        self.room.look()
+        self.room.look()
+        self.assertEqual(self.room.state()["status"], "none", "still running")
+        (self.valve / "mine.dem").write_bytes(whole)
         self.room.look()
         self.room.look()
         self.assertEqual(self.room.state()["maps"], ["c1a1"])
@@ -169,13 +220,16 @@ class TestClassroom(Folder):
 
     def test_a_game_that_does_not_record_is_told(self) -> None:
         self.room.begin()
-        self.playing = True
-        self.room._lesson["since"] = time.time() - 200.0
+        self.game.open = False
         self.room.look()
-        state = self.room.state()
-        self.assertEqual(state["status"], "failed")
-        self.assertIn("type: record aerzu_", state["words"])
-        self.assertFalse(self.room.begin(), "the game is still open")
+        self.assertEqual(self.room.state()["status"], "failed")
+        self.assertTrue(self.room.state()["can_teach"])
+        self.assertTrue(self.room.begin(), "and the next try is allowed")
+
+    def test_without_the_game_there_is_no_button(self) -> None:
+        room = self.classroom(game_bin=None)
+        self.assertFalse(room.state()["can_teach"])
+        self.assertFalse(room.begin())
 
     def test_only_known_maps_can_be_started(self) -> None:
         (self.home / "needs.json").write_text('{"needs": [{"map": "c9 +quit"}, 7, {"map": "c1a1", "why": "ladders"}]}', encoding="utf-8")

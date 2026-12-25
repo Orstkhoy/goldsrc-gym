@@ -537,7 +537,10 @@ def _cmd_panel(args: argparse.Namespace) -> int:
     classroom, school_is_over = None, threading.Event()
     if game_dir:
         base, mod = split_game_dir(pathlib.Path(game_dir))
-        classroom = Classroom(live_file().parent, base, mod, single_player_maps(pathlib.Path(game_dir)))
+        classroom = Classroom(
+            live_file().parent, base, mod, single_player_maps(pathlib.Path(game_dir)),
+            game_bin=pathlib.Path(game_bin).resolve() if game_bin else None,
+        )  # fmt: skip
     try:
         server = PanelServer(watcher, port, inbox=inbox, classroom=classroom)
     except OSError as exc:

@@ -42,14 +42,15 @@ What the language model writes is only used as text. If it names a goal that is 
 
 ## Teach him
 
-He can learn a way from you. In his tab, **Teach him** names the map where he needs help most. **Start a lesson** opens the original Half-Life there through Steam, and the game records what you do. Play the normal way and close the game when you are done.
+He can learn a way from you. In his tab, **Teach him** names the map where he needs help most. **Start a lesson** opens GoldSrc Reborn there and records what you do. Play the normal way and close the game when you are done.
 
-A few seconds later he knows where you walked, jumped, ducked and pressed use, on every map you went through. If he is awake, he drops everything and tries it. From then on, **your way** is one of the things he can want, and he likes to follow it.
+A moment later he knows where you walked, jumped, ducked and pressed use, on every map you went through. If he is awake, he drops everything and tries it. From then on, **your way** is one of the things he can want, and he likes to follow it.
 
-- The panel needs `--game-dir` for this, and it only works on Windows with the Steam version of Half-Life.
-- You can also record without the button: type `record myrun` in the console of Half-Life, play, and type `stop`. The panel notices new recordings by itself. Recordings from before the panel was started are left alone.
-- The game ends a recording when you load a saved game. What was recorded until then still counts.
-- The game writes the recording into its own `valve` folder, where you can delete it. Nothing else in that folder is changed.
+- The panel needs `--game-bin` and `--game-dir` for this, and a GoldSrc Reborn that knows `--record`.
+- While you record, you move by the same rules as he does, for example without automatic bunny hopping. Your own settings come back afterwards.
+- You can load a saved game or die. The recording goes on.
+- Lessons stay in `lessons/` in his folder, where you can delete them.
+- Recordings of the original Half-Life work too: type `record myrun` in its console, play, and type `stop`. The panel notices new ones by itself and leaves older ones alone. It only reads in the folder of the game.
 
 He follows your way, not your keys. If a door is closed that was open for you, he gets stuck, notices it and looks for another way or a button.
 
@@ -111,7 +112,7 @@ Everything is in `~/.cache/goldsrc-gym/aerzu`:
 | :--- | :--- |
 | `live.json` | What he sees, thinks and answers right now, for the panel |
 | `ways/` | The ways that you showed him, one file per map |
-| `lesson.json` | The last lesson |
+| `lessons/`, `lesson.json` | Your recordings, and the last lesson |
 | `friend.txt` | What you want him to know about you |
 | `heard-*.json` | Something you said to him. It is deleted as soon as he has heard it |
 | `wake-up.json` | The options for the button |

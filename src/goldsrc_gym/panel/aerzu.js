@@ -59,11 +59,11 @@
   const clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
   function drawLesson(l) {
     $("a-school").hidden = !l || now.phone; if (!l || now.phone) return;
-    const busy = l.status === "opening" || l.status === "recording", next = l.next; $("a-teach").hidden = busy; $("a-teach").disabled = !l.can_teach;
-    $("a-lesson-state").textContent = {opening: "Half-Life is starting", recording: `Recording, ${clock(l.seconds || 0)}`, learned: "Learned", failed: "That did not work"}[l.status] || "";
+    const busy = l.status === "recording", next = l.next; $("a-teach").hidden = busy; $("a-teach").disabled = !l.can_teach;
+    $("a-lesson-state").textContent = {recording: `Recording, ${clock(l.seconds || 0)}`, learned: "Learned", failed: "That did not work"}[l.status] || "";
     if (busy) { $("a-lesson").textContent = `Show him ${l.map}. ${l.why || ""}`; $("a-task").textContent = `${l.task} Close the game when you are done, then he learns from it.`; return; }
     const before = l.status === "learned" ? `${l.words} ${l.steps} steps out of ${clock(l.seconds)} of play. If he is awake, he tries it right now.` : l.status === "failed" ? l.words : "";
-    $("a-lesson").textContent = before || "Play Half-Life, and he learns your way."; $("a-task").textContent = next ? `Next lesson: ${next.map}. ${next.why || ""} The game opens there and records by itself.` : "";
+    $("a-lesson").textContent = before || "Play GoldSrc Reborn, and he learns your way."; $("a-task").textContent = next ? `Next lesson: ${next.map}. ${next.why || ""} The game opens there and records by itself.` : "";
   }
 
   function draw() {
