@@ -3,7 +3,7 @@
 > Back to [**Documentation Hub (`docs/README.md`)**](README.md) · Full historical release notes live in [**`../CHANGELOG.md`**](../CHANGELOG.md).
 
 ## Engineering Invariants (All Releases)
-- **Strict Acyclic DAG:** `types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `cli` (`python3 tools/preflight.py`).
+- **Strict Acyclic DAG:** `types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `panel` → `cli` (`python3 tools/preflight.py`).
 - **C/Python Shared-Memory Lockstep:** `protocol/qa_shm_abi.h` and `src/goldsrc_gym/protocol/shm_layout.py` verified byte-for-byte (`python3 tools/check_shm_abi.py`).
 - **Modular File Cap (`<= 900` Lines):** Every `.py` and `.h` file stays `<= 900` lines.
 - **Zero Proprietary Assets or Media:** Zero Valve/mod binaries, maps, saves, demos, screenshots, or playthrough `.mp4`s in Git.
@@ -13,12 +13,13 @@
 
 ## 1. Upcoming Milestones
 
-### `v0.2.0` — Live `goldsrc-reborn` C++20 `QaHarness` Integration & Multi-Worker Subprocess Supervisor
-- Wire `protocol/qa_shm_abi.h` directly into `Orstkhoy/goldsrc-reborn` via 3 tight prep PRs:
-  1. Split `world_simulation.cpp` (`1,346L` → `< 950L` + `world_sim_npcs.cpp`), expose `npc_script_stuck_tp` / `npc_script_timeout` counters + `sv_strict_scripts 0/1`.
-  2. Complete bit-exact `GSR_SAVE_V1` round-trip state parity (`spread_rng_`, `has_longjump`, `multisources_`, `pending_transition_`).
-  3. Land the `QaHarness` as a separate worker program with a `64x36` CPU RayGrid and optional `160x120` offscreen RHI downsample. It cannot be a flag of the normal game, because `--headless` runs one frame and exits.
-- Connect `EngineWorkerPool` (`goldsrc_gym.envs`, shipped in `v0.1.1`) to that worker program across 64+ parallel campaign workers.
+### `v0.2.0` — Live `goldsrc-reborn` Integration (`gsr_qa_worker`) & Multi-Worker Subprocess Supervisor
+- **Done on `main`:** `goldsrc-reborn` ships the worker program `gsr_qa_worker` with the `64x36` RayGrid ([goldsrc-reborn#122](https://github.com/Orstkhoy/goldsrc-reborn/pull/122), [#123](https://github.com/Orstkhoy/goldsrc-reborn/pull/123)). `EngineWorkerPool` runs it for `goldsrc-gym campaign` and `hunt`.
+- **Still open in the engine:**
+  1. Split `world_simulation.cpp` (`1,346` lines, limit `1,350`), then report `npc_script_stuck_tp` / `npc_script_timeout` and add `sv_strict_scripts 0/1`.
+  2. Bit-exact `GSR_SAVE_V1` savestates (`spread_rng_`, `has_longjump`, `multisources_`, `pending_transition_`).
+  3. Optional `160x120` rendered frames, surface classes, luminance, HUD counters and the control RPC.
+- **Still open here:** scale the worker pool to 64+ parallel campaign workers.
 
 ### `v0.3.0` — Pre-Trained Procedural Checkpoints, PufferLib Cython Fast-Path & Full `c0a0`–`c2a4` Benchmarks
 - Train and publish clean-room MIT baseline weights pre-trained exclusively on the 8 procedural BSP30 skill gyms (safe `safetensors` format).

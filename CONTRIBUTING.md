@@ -5,7 +5,7 @@ Thanks for contributing to **`goldsrc-gym`**! Please read [**`AGENTS.md`**](AGEN
 ## Core Rules
 
 1. **Zero Proprietary Game or Video Media:** Never commit Valve/mod `.bsp`, `.wad`, `.mdl`, `.wav`, `.mp3`, `.spr`, `.pak`, `.dem`, `.sav`, `.ent`, binaries (`.dll`/`.so`/`.dylib`), or playthrough `.mp4`/`.png`/`.jpg` captures. Use our built-in clean-room procedural gyms (`src/goldsrc_gym/procedural_gyms/`) and synthetic tensors in `tests/`.
-2. **Acyclic Module Graph:** Respect the strict bottom-up dependency order documented in [`AGENTS.md §2`](AGENTS.md#2-strict-acyclic-module-dependency-graph-enforced-by-preflightpy) (`types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `cli`).
+2. **Acyclic Module Graph:** Respect the strict bottom-up dependency order documented in [`AGENTS.md §2`](AGENTS.md#2-strict-acyclic-module-dependency-graph-enforced-by-preflightpy) (`types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `panel` → `cli`).
 3. **C/Python Shared-Memory ABI Parity:** Any edit to `protocol/qa_shm_abi.h` or `src/goldsrc_gym/protocol/shm_layout.py` must pass `python3 tools/check_shm_abi.py`.
 4. **Modular Source Cap (`<= 900` Lines):** Every `.py` and `.h` file must stay `<= 900` lines.
 5. **Lightweight Core:** Keep the base package runnable with `numpy` + Python 3.11+ stdlib only; isolate `torch`, `gymnasium`, `pufferlib`, and `av` imports inside optional adapter modules.

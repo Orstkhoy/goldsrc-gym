@@ -168,7 +168,7 @@ for step in range(250):
 | [`AGENTS.md`](AGENTS.md) | Authoritative rules for AI agents & human contributors |
 | [`docs/`](docs/README.md) | `"One Fact, One File"` architecture, roadmap & formal subsystem specs |
 | [`protocol/`](protocol/qa_shm_abi.h) | Single-header C11/C++20 `QaShmSlot` binary ABI & JSON-RPC control schema |
-| [`src/goldsrc_gym/`](src/goldsrc_gym/__init__.py) | Acyclic Python SDK (`types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `cli`) |
+| [`src/goldsrc_gym/`](src/goldsrc_gym/__init__.py) | Acyclic Python SDK (`types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `panel` → `cli`) |
 | [`tools/`](tools/preflight.py) | `preflight.py`, `check_shm_abi.py` (with native C `offsetof` check), and `bump_version.py` |
 | [`tests/`](tests/) | Deterministic unit & integration test suites (`unittest` & `pytest` compatible) |
 

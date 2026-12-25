@@ -42,7 +42,7 @@ goldsrc_gym.agents           (taint-gated reward combiner, Go-Explore frontier p
    ↑
 goldsrc_gym.panel            (local web page that shows what each engine is doing, reads shared memory only)
    ↑
-goldsrc_gym.cli              (goldsrc-gym CLI entrypoints: doctor, list-gyms, bench, verify-abi, ingest-video)
+goldsrc_gym.cli              (goldsrc-gym CLI: doctor, list-gyms, verify-abi, bench, train, eval, campaign, hunt, panel and more)
 ```
 
 ### Hard Architectural Rules
