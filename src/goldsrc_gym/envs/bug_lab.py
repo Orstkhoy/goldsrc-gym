@@ -10,7 +10,7 @@ Rank 4: Turns an alarm into a proven, short, readable bug report, or throws it a
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import math
 import pathlib
@@ -19,7 +19,7 @@ import time
 import numpy as np
 
 from goldsrc_gym.envs.bug_store import BugReport
-from goldsrc_gym.envs.worker_pool import EngineWorkerHandle, EngineWorkerPool
+from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerHandle, EngineWorkerPool
 from goldsrc_gym.oracle.watchdogs import BugWatchdogSuite
 from goldsrc_gym.types import ActionCmd, BugFinding, ButtonMask
 
@@ -230,3 +230,13 @@ class BugLab:
             engine_build=self.engine_build,
             summary=finding.summary,
         )
+
+
+def times_it_happens(config: EngineWorkerConfig, report: BugReport) -> int:
+    """In how many of `REPLAYS` fresh replays a stored bug happens on the engine in `config`."""
+    pool = EngineWorkerPool(REPLAYS, replace(config, initial_map=report.start_map))
+    try:
+        hits = BugLab(pool).replay([report.trace] * REPLAYS, report.rule)
+    finally:
+        pool.close()
+    return sum(h is not None and report.same_bug(h.rule, h.map, h.at) for h in hits)

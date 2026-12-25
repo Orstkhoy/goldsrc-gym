@@ -123,6 +123,14 @@ The bots play every single-player map in turn. An alarm only becomes a report if
 
 So far the bots notice players stuck in solid geometry, crashes, freezes and invalid numbers.
 
+### The Exam
+
+```bash
+goldsrc-gym exam --engine-src path/to/goldsrc-reborn --game-dir "path/to/Half-Life"
+```
+
+How many real bugs would the bots notice? The exam puts ten fixed bugs back into a private copy of the engine, one at a time, and lets the bots play the maps where they happened. A bug counts as found only if a proven report is really about it: it must happen again in 3 of 3 replays with the bug and in none without it. The same maps are also played on the healthy engine to count false alarms, and a control bug makes sure that the exam itself works. Your engine folder is only read. The private copy, the reports and the results are kept in `~/.cache/goldsrc-gym/exam`.
+
 ### Minimal Python Example
 
 ```python

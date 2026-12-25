@@ -44,6 +44,7 @@ def hunt(
     store: BugStore,
     *,
     seconds: float,
+    rounds: int | None = None,
     workers: int = 16,
     episode_steps: int = 750,
     seed: int = 0,
@@ -52,7 +53,7 @@ def hunt(
     atlas: Atlas | None = None,
     say: Callable[[str], None] = print,
 ) -> HuntResult:
-    """Go through `maps` again and again, with different players each time, until the time is up."""
+    """Go through `maps` again and again, with different players each time, until the time is up, or `rounds` are done."""
     if not maps:
         raise ValueError("No maps to play")
     assert config.engine_binary is not None
@@ -62,6 +63,8 @@ def hunt(
     turn = 0
 
     def stopped() -> bool:
+        if rounds is not None and turn >= rounds * len(maps):
+            return True
         return time.perf_counter() - started >= seconds or (live is not None and live.stop_requested)
 
     while not stopped():

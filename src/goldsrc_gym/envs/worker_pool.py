@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import logging
 import os
 import pathlib
@@ -106,6 +106,7 @@ class EngineWorkerConfig:
     step_timeout_s: float = 10.0
     max_restart_attempts: int = 3
     trailing_cmd_history: int = 64
+    env: dict[str, str] = field(default_factory=dict)  # added to the environment of the workers
 
 
 @dataclass(slots=True)
@@ -188,6 +189,7 @@ class EngineWorkerHandle:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            env={**os.environ, **self.config.env} if self.config.env else None,
         )
         self._output = _OutputDrain(self.proc.stdout)
         self.rpc = QaRpcClient(host="127.0.0.1", port=self.rpc_port, timeout_s=self.config.startup_timeout_s)

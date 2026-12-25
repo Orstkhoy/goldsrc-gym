@@ -19,13 +19,15 @@ import numpy as np
 from goldsrc_gym.agents import mail
 from goldsrc_gym.agents.bug_hunt import HuntResult, hunt, single_player_maps
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
+from goldsrc_gym.agents.exam import run_exam
 from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_player
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
 from goldsrc_gym.envs.atlas import Atlas
-from goldsrc_gym.envs.bug_lab import REPLAYS, BugLab
+from goldsrc_gym.envs.bug_lab import REPLAYS, times_it_happens
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
+from goldsrc_gym.envs.exam_engine import build_exam_engine
 from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
@@ -241,6 +243,38 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
     return 0
 
 
+def _trained_player(path: str) -> Callable[[int], Chooser] | None:
+    if not is_torch_available():
+        print('[ERROR] --policy needs PyTorch: pip install "goldsrc-gym[rl]"', file=sys.stderr)
+        return None
+    from goldsrc_gym.agents import campaign_ppo as ppo
+
+    trained = ppo.load_policy(pathlib.Path(path))
+    return lambda seed: ppo.policy_player(trained, seed)
+
+
+def _cmd_exam(args: argparse.Namespace) -> int:
+    """Put fixed bugs back into a private engine build and count how many the bots find again."""
+    policy = None
+    if args.policy:
+        policy = _trained_player(args.policy)
+        if policy is None:
+            return 1
+    folder = _default_cache_root() / "exam"
+    say = lambda text: print(text, flush=True)  # noqa: E731
+    try:
+        worker, commit = build_exam_engine(pathlib.Path(args.engine_src), folder, say)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    result = run_exam(
+        EngineWorkerConfig(engine_binary=worker, game_dir=pathlib.Path(args.game_dir)), folder, engine=commit,
+        rounds=args.rounds, workers=args.workers, seed=args.seed, policy=policy, judged=BugStore(), say=say,
+    )
+    print("\n".join(result.lines()))
+    return 0 if result.valid else 1
+
+
 def _cmd_hunt(args: argparse.Namespace) -> int:
     game_dir = pathlib.Path(args.game_dir)
     maps = [m.strip() for m in args.maps.split(",")] if args.maps else single_player_maps(game_dir)
@@ -251,13 +285,9 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
     config = EngineWorkerConfig(engine_binary=pathlib.Path(args.engine_bin), game_dir=game_dir)
     policy = None
     if args.policy:
-        if not is_torch_available():
-            print('[ERROR] --policy needs PyTorch: pip install "goldsrc-gym[rl]"', file=sys.stderr)
+        policy = _trained_player(args.policy)
+        if policy is None:
             return 1
-        from goldsrc_gym.agents import campaign_ppo as ppo
-
-        trained = ppo.load_policy(pathlib.Path(args.policy))
-        policy = lambda seed: ppo.policy_player(trained, seed)  # noqa: E731
     live = LiveRun([], map=maps[0], kind="hunt", records_maps=True)
     print(f"[HUNT] {len(maps)} maps, {args.workers} engines, {args.minutes:g} minutes. Bugs go to {store.folder}", flush=True)
     try:
@@ -334,15 +364,8 @@ def _cmd_check_bugs(args: argparse.Namespace) -> int:
     store = BugStore(pathlib.Path(args.bugs_dir) if args.bugs_dir else None)
     failures = 0
     for report in store.all():
-        config = EngineWorkerConfig(
-            engine_binary=pathlib.Path(args.engine_bin), game_dir=pathlib.Path(args.game_dir), initial_map=report.start_map
-        )
-        pool = EngineWorkerPool(REPLAYS, config)
-        try:
-            hits = BugLab(pool).replay([report.trace] * REPLAYS, report.rule)
-        finally:
-            pool.close()
-        count = sum(h is not None and report.same_bug(h.rule, h.map, h.at) for h in hits)
+        config = EngineWorkerConfig(engine_binary=pathlib.Path(args.engine_bin), game_dir=pathlib.Path(args.game_dir))
+        count = times_it_happens(config, report)
         failures += count != REPLAYS
         print(f"[CHECK] {report.id}: happened in {count} of {REPLAYS} replays", flush=True)
     print(f"[CHECK] {failures} of the stored bugs did not happen every time")
@@ -513,6 +536,14 @@ def main(argv: list[str] | None = None) -> int:
     p_hunt.add_argument("--workers", type=int, default=16)
     p_hunt.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
     p_hunt.add_argument("--seed", type=int, default=0)
+
+    p_exam = sub.add_parser("exam", help="Put fixed bugs back into a private engine build and score the debug bots")
+    p_exam.add_argument("--engine-src", required=True, help="Your goldsrc-reborn folder. It is only read")
+    p_exam.add_argument("--game-dir", required=True, help="Your Half-Life folder")
+    p_exam.add_argument("--rounds", type=int, default=3, help="How often each map is played per bug")
+    p_exam.add_argument("--workers", type=int, default=16)
+    p_exam.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
+    p_exam.add_argument("--seed", type=int, default=0)
 
     p_mail = sub.add_parser("mail", help="Get one mail after each hunt that proves new bugs")
     p_mail.add_argument("action", choices=["setup", "status", "off"])
