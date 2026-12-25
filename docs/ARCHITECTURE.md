@@ -1,49 +1,67 @@
-# System Architecture
+# Architecture
 
-> Back to [**Documentation Hub (`docs/README.md`)**](README.md) · Enforced automatically by `python3 tools/preflight.py`.
+The gym starts many copies of the engine, sends each one the actions of a bot, and reads back what happened. Each copy is a separate process called `gsr_qa_worker`. If one of them crashes, the others go on.
 
-`goldsrc-gym` is engineered around two coupled objectives that reinforce rather than compromise each other:
+```mermaid
+flowchart TD
+    E["Engine workers<br>gsr_qa_worker"] <-->|shared memory| P[Worker pool]
+    B["Bots<br>script, random, learning"] <-->|actions, observations| P
+    P -->|alarms| L["Bug lab<br>replay and shorten"]
+    L -->|proven reports| I[Bug inbox]
+    C["Control panel"] --> I
+    E -.->|read only| C
+```
 
-1. **Embodied Self-Learning:** Teach a memory-equipped reinforcement learning policy to clear Half-Life's 85-map campaign (`c0a0`–`c5a1`) from fair sensory inputs (`64x36` 3D RayGrid, `160x120` RGB frames, proprioception, and directional sound tokens) without hardcoded map walkthrough scripts.
-2. **Automated Engine Debugging:** Exploit curiosity-driven exploration (`RND` + `Go-Explore`) as an adversarial physics, script, HUD, and RHI fuzzer — using an upstream **Monotonic Taint Gate** so silent engine hacks (`1.5s` stuck-NPC teleports, `15.0s` script timeouts, hull traps) become minimal reproducible bug reports instead of reward-hacked shortcuts.
+- The **worker pool** starts the engines, keeps them in step, and restarts one that crashed or hangs.
+- The **bots** choose the actions. They never see the values that are used to find bugs.
+- The **bug lab** [turns an alarm into a report](BUG_HUNTING.md#from-alarm-to-report), or discards it.
+- The **control panel** reads the same shared memory and some small files, so it does not slow down a run.
 
----
+The [practice rooms](PRACTICE_ROOMS.md) use the same memory layout, but replace the engine with a small simulation in Python.
 
-## 1. Strict Acyclic Package DAG
+## Layers
 
-Every module inside `src/goldsrc_gym/` occupies an explicit rank in an acyclic dependency order:
+The code in `src/goldsrc_gym/` is split into nine layers. A layer may only import the layers in the last column. `tools/preflight.py` checks this.
 
-| Rank | Subpackage | Allowed Internal Imports | Responsibility |
-| :---: | :--- | :--- | :--- |
-| `0` | `goldsrc_gym.types` | *(none)* | Pure dataclasses, bitflags (`ButtonMask`, `LocomotionFlags`, `TaintFlags`), `ActionCmd`, `Observation`, `StepInfo` |
-| `1` | `goldsrc_gym.protocol` | `types` | `ctypes` `QaShmSlot` (`67,136` bytes, 64B-aligned), zero-copy `mmap` ring view, localhost JSON-lines `QaRpcClient` |
-| `2` | `goldsrc_gym.procedural_gyms` | `types`, `protocol` | 8 parameterized clean-room Half-Life skill gyms + deterministic `100 Hz` chamber simulator & QA fault injector |
-| `3` | `goldsrc_gym.oracle` | `types`, `protocol` | Monotonic `TaintTracker`, Layer-1/2 `BugWatchdogSuite`, `ddmin` `bisect_action_trace`, zero-asset `export_issue_bundle` |
-| `4` | `goldsrc_gym.envs` | `types`, `protocol`, `procedural_gyms`, `oracle` | `GoldSrcGymEnv` (Gymnasium API compatible) and vectorized `GoldSrcVectorEnv` batch runner |
-| `5` | `goldsrc_gym.video_priors` | `types` | Speedrun optical/velocity anomaly filter, 128-D `VIP + RayCLIP` latent bridge, `VPT` IDM interface, local `.npz` cache |
-| `6` | `goldsrc_gym.agents` | `types`, `envs`, `oracle`, `video_priors` | `TaintGatedRewardShaper`, `GoExploreFrontierPool`, `RndE3bCuriosity`, `CampaignRLTrainer` (NumPy), checkpoint evaluation against baselines, and a PyTorch LSTM network that is not connected yet |
-| `7` | `goldsrc_gym.panel` | `types`, `protocol`, `envs` | Local control panel: shows what each engine sees and does, and can pause or stop a run |
-| `8` | `goldsrc_gym.cli` | *all lower ranks* | `goldsrc-gym` CLI (`doctor`, `list-gyms`, `verify-abi`, `bench`, `train`, `train-priors`, `eval`, `ingest-video`, `campaign`, `panel`, `hunt`, `check-bugs`, `mail`) |
+| Layer | Content | May import |
+| :--- | :--- | :--- |
+| `types` | Shared data types and flags | nothing |
+| `protocol` | [Shared memory and control messages](PROTOCOL.md) | `types` |
+| `procedural_gyms` | [Practice rooms](PRACTICE_ROOMS.md) and artificial faults | `types`, `protocol` |
+| `oracle` | Bug rules, taint, shortening of recordings, report files | `types`, `protocol` |
+| `envs` | Environments, worker pool, bug lab, bug inbox, old bugs of the exam | `types`, `protocol`, `procedural_gyms`, `oracle` |
+| `video_priors` | [Video priors](VIDEO_PRIORS.md) | `types` |
+| `agents` | Bots, training, hunts, exam, mail | `types`, `envs`, `oracle`, `video_priors` |
+| `panel` | [Control panel](CONTROL_PANEL.md) | `types`, `protocol`, `envs` |
+| `cli` | The `goldsrc-gym` command | all of the above |
 
----
+## Other folders
 
-## 2. Dual-Plane Engine Bridge (Zero `engine_ffi.h` Churn)
+| Path | Content |
+| :--- | :--- |
+| `protocol/` | C header and JSON schema of the [protocol](PROTOCOL.md) |
+| `tests/` | Tests. They use stand-ins for the engine and need no game files |
+| `tools/preflight.py` | All checks that must pass before a push |
+| `tools/check_shm_abi.py` | Compares the memory layout in C and Python |
+| `tools/bump_version.py` | Changes the version number everywhere |
 
-> The hot data plane is implemented by `gsr_qa_worker` in `goldsrc-reborn`. The control plane is not implemented yet.
+## Time and repeatability
 
-To avoid coupling RL research iterations to `Orstkhoy/goldsrc-reborn`'s Windows Rust launcher C-ABI (`engine_ffi.h`), `goldsrc-gym` communicates with `gsr_qa_worker` processes across two planes:
+The engine always runs in fixed steps of 0.01 seconds, no matter how fast the computer is. Every start is a fresh start of the map. The same actions therefore lead to the same result, which is what makes [replays](BUG_HUNTING.md#from-alarm-to-report) possible.
 
-- **Hot Data Plane (`--qa-shm=<segment_name>`):** A fixed `67,136`-byte cache-aligned shared-memory slot (`protocol/qa_shm_abi.h`) synchronized via `req_seq` / `ack_seq` sequence counters. Delivers zero-allocation `step_ticks(4, 0.01f)` ticks and zero-copy `numpy.ndarray` views over the `64x36` RayGrid and `160x120` RGB buffer.
-- **Cold Control Plane (`--qa-rpc=127.0.0.1:<port>`):** Newline-delimited JSON-RPC (`protocol/json_rpc_schema.json`) used strictly for infrequent episode lifecycle operations (`ping`, `load_map`, `save_slot`, `restore_slot`, `set_strict_scripts`, `export_repro`).
+## Taint
 
----
+A run is tainted when the engine has left the normal rules of the game. What the bot reaches after that may only be possible because of a bug. A bot must not learn from this, or it would learn to use the bug.
 
-## 3. Upstream Taint Quarantine Pipeline
+These things taint a run:
 
-On every environment step:
+- the engine teleports a stuck story character
+- the engine ends a scripted scene by force
+- the player is stuck in solid geometry for 8 ticks
+- the player state contains invalid numbers
 
-1. Worker advances `N` fixed `100 Hz` physics ticks (`dt = 0.01s`) on the real player entity.
-2. `TaintTracker` inspects the oracle block (`taint_flags`, `npc_script_stuck_tp_count`, `npc_script_timeout_count`, `all_solid_ticks`, `nan_or_inf_events`). Once latched, `tainted` stays `True` even across `trigger_changelevel` transitions.
-3. `BugWatchdogSuite` evaluates deterministic Layer-1 (physics/script/platform/button) and Layer-2 (non-lamp HDR emissive spikes, missing scoped HUD quads, vanished dropped weapons) invariants.
-4. If clean (`tainted == False`), `TaintGatedRewardShaper` awards extrinsic + `RND`/`E3B` curiosity + optional `VIP` video potential `gamma * Phi(s') - Phi(s)`, and `GoExploreFrontierPool` archives novel spatial/trigger milestones.
-5. If newly tainted or a watchdog fires, intrinsic rewards are zeroed, frontier archiving is blocked, and `oracle/` bisects the trailing `UserCmd` trace into a minimal bug bundle.
+The first two are only known in the practice rooms, because the engine does not report them yet.
+
+Taint stays when the player enters the next map, because health, weapons and the state of the story also move on. Only a fresh start or a return to a clean saved state removes it.
+
+A tainted run gets no reward, and its states are never used as restart points. The practice-room trainer follows this rule. The rewards in `campaign` and `hunt` do not check taint yet.

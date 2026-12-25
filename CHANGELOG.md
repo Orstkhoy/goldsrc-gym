@@ -1,49 +1,107 @@
 # Changelog
 
-All notable changes to **`goldsrc-gym`** are documented in this file.
+This file lists the changes in each version of GoldSrc Gym.
 
-## Unreleased (planned as v0.1.2)
+## Unreleased
 
-- **Learning in the real engine (`#8`):** `goldsrc-gym campaign` explores real Half-Life maps through `gsr_qa_worker` from `goldsrc-reborn`, rewards new places and maps, and compares the policy with random input and a scripted explorer. Needs PyTorch and your own copy of Half-Life.
-- **Control panel (`#8`, `#9`):** `goldsrc-gym panel` shows what every engine sees and does, a floor plan, the learning curve and the bugs found. It can pause or stop a run and is only reachable from your own computer.
-- **Bug hunting (`#9`):** `goldsrc-gym hunt` plays every single-player map. An alarm becomes a report only if it repeats in 3 of 3 replays from a fresh start. `goldsrc-gym check-bugs` replays stored bugs on another build, and `goldsrc-gym mail` sends a mail for every new bug right away and a short summary when a hunt ends. The shared memory layout is now version 2, so the matching engine is needed.
-- **The exam (`#12`):** `goldsrc-gym exam` puts ten fixed engine bugs back into a private engine build, one at a time, and counts how many the bots find again. A control bug proves that the exam works, and the healthy engine is played too, to count false alarms. First score: 0 of 10.
-- **Learning from every hunt:** One bot in `goldsrc-gym hunt` now trains after every map and is saved, so the next hunt starts with everything it knows. The script and random input stay the yardstick, and each hunt says how far everybody got. `--no-learn` switches it off.
-- **Judge bugs by mail (`#15`):** While `goldsrc-gym mail replies` runs, a bug mail can be answered with `real`, `false`, `undo` or `status`. Nothing else in a mail is ever followed.
-- **Sharper hunting (`#12`):** A player who was stuck for a moment can report a real trap later in the same round, and an earlier harmless alarm no longer hides it from the checks. A round is cut after two minutes, so a map that crawls cannot eat the whole night.
-- **GitHub issues from the panel (`#10`):** Bugs a person confirmed can be posted as an issue after a preview of the full text.
-- **Sliding on moving platforms:** The bots notice when a player slides on a moving tram, slides because the jump key is held, or is thrown off by a jump. The two jump kinds are one report per map, wherever the tram was at that moment, and the first kind one per place. Needs a `gsr_qa_worker` that measures slides.
-- **Honest evaluation (`#7`):** `goldsrc-gym eval` compares a policy with random actions and the best single repeated action on the same episodes.
-- **Worker supervision (`#3`):** Engine output is read in the background, so a full pipe is no longer reported as a crash. Workers run in parallel, and failed restarts are retried. `EngineWorkerConfig.headless` and the `map_stem` argument of `EngineWorkerHandle.reset()` are gone.
-- **Bug reports that replay (`#4`):** Reports store the right seed and starting state, and `replay_bug_bundle(path)` replays them. Finished states are no longer restart points. The bundle schema is `v2`.
-- **Video priors (`#5`):** `ingest-video` and training use the same trained priors. Video files made before this change must be ingested again.
-- **Procedural rooms (`#6`):** Every obstacle is visible to the agent. Policies trained before this change should be retrained.
-- **Panel on your phone (`#14`):** `goldsrc-gym panel --phone` serves the panel in your home network, only with a secret key. A phone can look, judge bugs, pause and resume.
-- **CI (`#2`, `#10`):** Jobs that never got a runner are started again, and macOS is paused until `goldsrc-reborn` `v1.0.0`.
+Planned as `v0.1.2`.
 
-## v0.1.1 — End-to-End Training Foundation, Live Engine Worker Supervisor & VPT/RayCLIP Prior Trainer (2026-12-24)
+### Added
 
-- **Cross-Process Named Shared-Memory & Crash-Fuzzing Worker Pool (`protocol/shm_named.py`, `envs/worker_pool.py`):**
-  - Added `NamedSharedMemorySlot` wrapping OS-backed `multiprocessing.shared_memory.SharedMemory` segments with CPython child `resource_tracker` isolation and fast subprocess-exit detection during lockstep `wait_for_ack`.
-  - Added `EngineWorkerPool` and `EngineWorkerHandle` supervising external `goldsrc_reborn --qa-shm --qa-rpc` worker processes (`shell=False`), capturing `ASan`/`UBSan`/segfault crashes into `L1_ENGINE_WORKER_CRASH` `BugFinding` reports with trailing `ActionCmd` ring buffers, and automatically respawning crashed workers mid-run.
-- **Taint-Gated Recurrent PPO + `RND`/`E3B` + `Go-Explore` Campaign Trainer (`agents/`):**
-  - Added `RndE3bCuriosity` (`agents/rnd_e3b.py`) combining global Random Network Distillation with per-worker $O(d^2)$ Sherman-Morrison Elliptical Episodic Bonuses (`E3B`), frozen cleanly whenever an episode is tainted.
-  - Added `RecurrentRolloutBuffer` (`agents/rollout_buffer.py`) with episode-masked Generalized Advantage Estimation (`GAE`) and `CampaignRLTrainer` (`agents/trainer.py`) uniting recurrent Clipped-PPO policy updates, `GoExploreFrontierPool` curriculum resets, optional `VideoProgressPotential` shaping, automated `ddmin` bug repro exports, and safe `allow_pickle=False` `.npz` checkpointing (`evaluate_checkpoint`).
-- **Self-Supervised `VPT + RayCLIP` Prior Trainer & Expanded CLI (`video_priors/train_priors.py`, `cli.py`):**
-  - Added `fit_video_priors_from_transitions` and `TrainedVideoPriors` fitting 196-D domain-randomized RGB structural descriptors against `64x36` 3D RayGrids via SVD/Ridge alignment alongside Inverse Dynamics weights.
-  - Expanded `goldsrc-gym` CLI with `train`, `train-priors`, and `eval` subcommands and optimized macOS CI runner concurrency.
+**Bug hunting**
 
-## v0.1.0 — Clean-Room Foundation: Shared-Memory ABI, 8 Procedural Gyms, Taint-Gated Go-Explore, Video Priors & Deterministic Bug Oracle (2026-12-24)
+- `goldsrc-gym hunt` lets bots play all single-player maps. An alarm only becomes a report if it happens again in 3 of 3 replays from a fresh start. ([#9])
+- `goldsrc-gym check-bugs` replays all stored bugs on another engine build. ([#9])
+- The bots notice when a moving platform makes the player slide, or when a jump on it throws the player off. This needs a `gsr_qa_worker` that measures slides. ([#17])
+- `goldsrc-gym exam` puts ten old engine bugs back into a private engine copy and counts how many the bots find again. The first score is 0 of 10. ([#12])
 
-- **Dual-Plane Shared-Memory & JSON-RPC Protocol (`protocol/`, `goldsrc_gym.protocol`):**
-  - Authored single-header C11/C++20 `protocol/qa_shm_abi.h` (`GSR_QA_SHM_MAGIC = 0x4753514153484D31`, 64-byte aligned `QaShmSlot` carrying `100 Hz` lockstep `step_ticks`, `UserCmd`, proprioception, monotonic `taint_flags`, Layer-1/Layer-2 watchdog counters, `64x36` 3D RayGrid, and `160x120` offscreen RGB frame) paired with zero-copy `mmap` `ctypes` bindings in `shm_layout.py` and automated compiler `offsetof` verification (`tools/check_shm_abi.py`).
-  - Added localhost-only JSON-lines control plane schema (`protocol/json_rpc_schema.json`) and client (`rpc_client.py`) for cold lifecycle operations (`ping`, `load_map`, `save_slot`, `restore_slot`, `export_repro`).
-- **8 Zero-Asset Clean-Room Procedural Skill Gyms (`goldsrc_gym.procedural_gyms`, `goldsrc_gym.envs`):**
-  - Shipped deterministic `100 Hz` clean-room chambers (`crouch_jump`, `crate_bridge`, `button_relay`, `ladder_climb`, `moving_tram`, `breakable_vent`, `ally_scanner_escort`, `tactical_arena`) with domain randomization, synthetic fault-injection hooks for QA verification, single-env `GoldSrcGymEnv`, and batched `GoldSrcVectorEnv`.
-- **Taint-Gated RL & Cross-Modal Playthrough Video Priors (`goldsrc_gym.agents`, `goldsrc_gym.video_priors`):**
-  - Implemented upstream taint-gated reward combiner (`reward_shaping.py`), novelty-weighted `Go-Explore` frontier savestate pool (`go_explore_pool.py`) that quarantines tainted states, and optional PyTorch Recurrent PPO (`LSTM` + `RND` in `ppo_lstm_torch.py`).
-  - Implemented speedrun anomaly filter (`speedrun_filter.py`), 128-D cross-modal `VIP + RayCLIP` RGB-to-RayGrid potential shaping (`vip_rayclip.py`), `VPT` Inverse Dynamics interface (`idm_vpt.py`), and untracked local cache ingestion (`ingest_longplay.py`).
-- **Deterministic Two-Layer Bug Oracle & Trace Bisector (`goldsrc_gym.oracle`):**
-  - Implemented monotonic `TaintTracker` persisting across `trigger_changelevel` (`taint.py`), Layer-1 physics/script & Layer-2 GPU/HUD invariant watchdogs (`watchdogs.py`), Zeller `ddmin` delta-debugging trace reducer (`trace_bisect.py`), and zero-asset Markdown/JSON GitHub Issue exporter (`issue_exporter.py`).
-- **AI-Ready Governance, CLI & Multi-OS CI (`AGENTS.md`, `tools/preflight.py`, `.github/workflows/ci.yml`):**
-  - Enforced strict acyclic module import DAG, `<= 900`-line source cap, C/Python ABI lockstep, `allow_pickle=False` safety, and zero-proprietary-asset hygiene via `tools/preflight.py` across Linux, Windows, and macOS CI.
+**Learning**
+
+- `goldsrc-gym campaign` trains a bot to explore a real map and compares it with random input and a scripted explorer. It needs PyTorch and your own copy of Half-Life. ([#8])
+- One bot learns from every hunt and is saved, so the next hunt continues with what it knows. `--no-learn` switches this off. ([#16])
+- `goldsrc-gym eval` compares a policy with random actions and with the best single repeated action. ([#7])
+
+**Control panel and mail**
+
+- `goldsrc-gym panel` shows what every engine sees and does, a floor plan, the learning progress and the bugs that were found. It can pause or stop a run. ([#8], [#9])
+- Bugs that a person confirmed can be posted as a GitHub issue after a preview. ([#10])
+- `goldsrc-gym panel --phone` opens the panel for phones in the home network that have a secret key. ([#14])
+- `goldsrc-gym mail` sends a mail for every new bug and a summary when a hunt ends. ([#9], [#13])
+- While `goldsrc-gym mail replies` runs, a bug mail can be answered with `real`, `false`, `undo` or `status`. ([#15])
+
+**Other**
+
+- `replay_bug_bundle(path)` replays a bug report from a practice room. ([#4])
+- CI jobs that never got a runner are started again. ([#2])
+
+### Changed
+
+- The shared memory layout is now version 2, so the gym and the engine worker must both be up to date. ([#9])
+- Engine workers run in parallel, and a failed restart is tried again. ([#3])
+- Bug reports from the practice rooms use the format `goldsrc-gym.bug-bundle.v2`. ([#4])
+- macOS is paused until GoldSrc Reborn `v1.0.0`. ([#10])
+- The documentation has one page for each topic. ([#18])
+
+### Removed
+
+- `EngineWorkerConfig.headless` and the `map_stem` argument of `EngineWorkerHandle.reset()`. ([#3])
+
+### Fixed
+
+- An engine that writes a lot of text is no longer reported as crashed. ([#3])
+- Bug reports store the right seed and starting state. ([#4])
+- Finished states are no longer used as restart points. ([#4])
+- `ingest-video` and training use the same trained priors. Videos that were ingested before must be ingested again. ([#5])
+- Every obstacle in the practice rooms is visible to the bot. Policies that were trained before should be trained again. ([#6])
+- A player who was stuck for a moment can still report a real trap later in the same round. ([#12])
+- An earlier harmless alarm no longer hides a real one from the checks. ([#12])
+- A round is cut after two minutes, so a slow map cannot use up a whole hunt. ([#12])
+
+## v0.1.1 (2026-12-24)
+
+Training from start to end, and supervised engine workers. ([#1])
+
+### Added
+
+- `NamedSharedMemorySlot` shares a memory slot between processes and quickly notices when a worker has stopped.
+- `EngineWorkerPool` and `EngineWorkerHandle` start engine workers and restart them after a crash. A crash is reported as `L1_ENGINE_WORKER_CRASH` with the last actions.
+- `RndE3bCuriosity` gives a bonus for unfamiliar views, using RND and E3B. It stands still while a run is tainted.
+- `CampaignRLTrainer` trains a small recurrent policy with PPO. It uses restart points, optional video hints and `RecurrentRolloutBuffer`, writes shortened bug reports and saves policies as `.npz` files.
+- `evaluate_checkpoint` tests a saved policy.
+- `fit_video_priors_from_transitions` and `TrainedVideoPriors` learn how pictures and depth views belong together, and guess actions from pictures.
+- The commands `train`, `train-priors` and `eval`.
+
+### Changed
+
+- CI tests macOS with one Python version instead of two.
+
+## v0.1.0 (2026-12-24)
+
+The first version.
+
+### Added
+
+- **Protocol:** the shared memory layout in `protocol/qa_shm_abi.h` with its Python counterpart `shm_layout.py`, and `tools/check_shm_abi.py` to compare them. A JSON-RPC schema and a client for control messages, only on the local computer.
+- **Practice rooms:** eight rooms that need no game files, with random obstacle positions and artificial faults for tests. `GoldSrcGymEnv` runs one room and `GoldSrcVectorEnv` runs several.
+- **Learning:** a reward that ignores tainted runs (`reward_shaping.py`), a pool of restart points (`go_explore_pool.py`), and an optional PyTorch network with memory (`ppo_lstm_torch.py`).
+- **Video priors:** a filter for speedruns (`speedrun_filter.py`), 128 numbers that make pictures and depth views comparable (`vip_rayclip.py`), a model that guesses actions from pictures (`idm_vpt.py`), and a local store for ingested videos (`ingest_longplay.py`).
+- **Bug rules:** taint that stays across map changes (`taint.py`), rules for movement, scripts and the picture (`watchdogs.py`), shortening of recordings with `ddmin` (`trace_bisect.py`), and bug reports without game files (`issue_exporter.py`).
+- **Project rules:** `AGENTS.md`, and `tools/preflight.py` to check the order of the layers, a limit of 900 lines per file, the memory layout, safe loading of files, and that no game files are added. CI runs on Linux, Windows and macOS.
+
+[#1]: https://github.com/Orstkhoy/goldsrc-gym/pull/1
+[#2]: https://github.com/Orstkhoy/goldsrc-gym/pull/2
+[#3]: https://github.com/Orstkhoy/goldsrc-gym/pull/3
+[#4]: https://github.com/Orstkhoy/goldsrc-gym/pull/4
+[#5]: https://github.com/Orstkhoy/goldsrc-gym/pull/5
+[#6]: https://github.com/Orstkhoy/goldsrc-gym/pull/6
+[#7]: https://github.com/Orstkhoy/goldsrc-gym/pull/7
+[#8]: https://github.com/Orstkhoy/goldsrc-gym/pull/8
+[#9]: https://github.com/Orstkhoy/goldsrc-gym/pull/9
+[#10]: https://github.com/Orstkhoy/goldsrc-gym/pull/10
+[#12]: https://github.com/Orstkhoy/goldsrc-gym/pull/12
+[#13]: https://github.com/Orstkhoy/goldsrc-gym/pull/13
+[#14]: https://github.com/Orstkhoy/goldsrc-gym/pull/14
+[#15]: https://github.com/Orstkhoy/goldsrc-gym/pull/15
+[#16]: https://github.com/Orstkhoy/goldsrc-gym/pull/16
+[#17]: https://github.com/Orstkhoy/goldsrc-gym/pull/17
+[#18]: https://github.com/Orstkhoy/goldsrc-gym/pull/18

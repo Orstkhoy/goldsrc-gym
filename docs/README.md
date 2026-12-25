@@ -1,30 +1,27 @@
-# GoldSrc Gym — Documentation Hub
+# Documentation
 
-Welcome to the central documentation index for **`goldsrc-gym`**. Following our **"One Fact, One File"** policy (see [`../AGENTS.md`](../AGENTS.md)), each architectural decision, wire specification, and milestone lives in a single authoritative file:
+New here? Start with the [project overview](../README.md) and [Installing](INSTALLING.md).
 
+## Guides
 
-## 1. Governance & Contributor Entrypoints
+- [Installing](INSTALLING.md): the gym, the engine and optional packages, and where files are kept
+- [Bug hunting](BUG_HUNTING.md): what the bots notice, and how an alarm becomes a report
+- [Control panel](CONTROL_PANEL.md): watch the bots, judge bugs, create GitHub issues, use a phone
+- [Mail](MAIL.md): get bug reports by mail and answer them with one word
+- [Training](TRAINING.md): the bot that learns to explore real maps, and the one that learns in hunts
+- [Exam](EXAM.md): how many old bugs the bots find again
+- [Practice rooms](PRACTICE_ROOMS.md): eight small rooms that need no game files
+- [Video priors](VIDEO_PRIORS.md): an experiment with gameplay videos
 
-| Document | Purpose |
-| :--- | :--- |
-| [**`../AGENTS.md`**](../AGENTS.md) | Strict acyclic module DAG, taint-gating scientific contract, `<= 900`-line source cap, zero-asset law, and preflight workflow. |
-| [**`../CONTRIBUTING.md`**](../CONTRIBUTING.md) | Editable install, CLI benchmarks, and PR checklist. |
-| [**`../SECURITY.md`**](../SECURITY.md) | IPC loopback boundaries, `allow_pickle=False` deserialization safety, and private vulnerability reporting. |
-| [**`../CHANGELOG.md`**](../CHANGELOG.md) | Full per-release changelog from `v0.1.0` onward. |
+## Reference
 
-## 2. Architecture & Milestone Planning
+- [Architecture](ARCHITECTURE.md): the parts, their order and the taint rule
+- [Protocol](PROTOCOL.md): how the gym and the engine exchange data
+- [Roadmap](ROADMAP.md): what is planned
+- [Changelog](../CHANGELOG.md): what changed in each version
 
-| Document | Purpose |
-| :--- | :--- |
-| [**`ARCHITECTURE.md`**](ARCHITECTURE.md) | 9-layer acyclic Python/C package DAG, dual-plane Shared-Memory + JSON-RPC harness, and cross-repo integration with `Orstkhoy/goldsrc-reborn` |
-| [**`ROADMAP.md`**](ROADMAP.md) | Forward-looking acceptance gates (`v0.1.0` → `v0.2.0` → `v0.3.0` → `v1.0.0`) |
+## For contributors
 
-
-## 3. Formal Subsystem Specifications
-
-| Document | Purpose |
-| :--- | :--- |
-| [**`specs/SHM_AND_RPC_PROTOCOL.md`**](specs/SHM_AND_RPC_PROTOCOL.md) | Cache-line aligned `67,136`-byte `GsrQaShmSlot` binary layout (`protocol/qa_shm_abi.h`) and localhost JSON-lines control RPC (`protocol/json_rpc_schema.json`) |
-| [**`specs/PROCEDURAL_GYMS.md`**](specs/PROCEDURAL_GYMS.md) | 8 zero-asset Half-Life motor, puzzle, escort, and combat pre-training chambers |
-| [**`specs/RL_AND_VIDEO_PRIORS.md`**](specs/RL_AND_VIDEO_PRIORS.md) | Recurrent PPO (`LSTM`), `RND`/`E3B` curiosity, taint-gated `Go-Explore` frontier archive, and optional `VPT` Inverse Dynamics + 128-D `VIP`/`RayCLIP` cross-modal video priors |
-| [**`specs/BUG_ORACLE_AND_TAINT.md`**](specs/BUG_ORACLE_AND_TAINT.md) | Monotonic taint persistence across `trigger_changelevel`, Layer-1/Layer-2 deterministic watchdogs, Zeller's `ddmin` delta-debugging trace reducer, and zero-asset GitHub Issue bundles |
+- [Contributing](../CONTRIBUTING.md): setup, checks and pull requests
+- [Rules for the code](../AGENTS.md): what every change must respect
+- [Security policy](../SECURITY.md): how to report a security problem
