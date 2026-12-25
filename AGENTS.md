@@ -40,6 +40,8 @@ goldsrc_gym.video_priors     (speedrun anomaly filter, 128-D VIP/RayCLIP latent 
    ↑
 goldsrc_gym.agents           (taint-gated reward combiner, Go-Explore frontier pool, optional PyTorch LSTM-PPO)
    ↑
+goldsrc_gym.panel            (local web page that shows what each engine is doing, reads shared memory only)
+   ↑
 goldsrc_gym.cli              (goldsrc-gym CLI entrypoints: doctor, list-gyms, bench, verify-abi, ingest-video)
 ```
 

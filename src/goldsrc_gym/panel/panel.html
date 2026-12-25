@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoldSrc Gym control panel</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f5f5f4; --surface: #ffffff; --sunken: #ededeb; --line: #dededb;
+  --text: #191919; --muted: #666666;
+  --accent: #257de0; --accent-soft: #cce3fd; --wall: #8b8b88;
+  --brush: #257de0; --person: #f47230;
+  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #111111; --surface: #191919; --sunken: #232323; --line: #333333;
+    --text: #efefef; --muted: #9c9c9c;
+    --accent: #338ced; --accent-soft: #0f3057; --wall: #7d7d7a;
+    --brush: #338ced; --person: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+main { max-width: 1500px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+h1 { font-size: 18px; margin: 0; } h2 { font-size: 14px; margin: 0; }
+.muted { color: var(--muted); } .num { font-variant-numeric: tabular-nums; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+header .grow { flex: 1; }
+.state { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+button { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); } button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.tile b { display: block; font-size: 24px; font-weight: 650; line-height: 1.25; }
+.progress { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; margin-top: 8px; }
+.progress i { display: block; height: 100%; background: var(--accent); }
+.wide { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 10px; }
+.map { display: flex; flex-direction: column; } .stage { position: relative; flex: 1; min-height: 440px; }
+#plan { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; background: var(--sunken); }
+#curve { width: 100%; height: 230px; display: block; }
+.side { display: grid; gap: 16px; align-content: start; }
+.engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.engine { text-align: left; padding: 10px; border-radius: 12px; display: grid; gap: 8px; }
+.engine[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.engine canvas, #big { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--sunken); display: block; }
+.row { display: flex; justify-content: space-between; gap: 8px; }
+.key { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; }
+.key i { width: 10px; height: 10px; border-radius: 2px; background: var(--c); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 10px 0 0; } .facts dt { color: var(--muted); } .facts dd { margin: 0; }
+ul { margin: 0; padding-left: 18px; } details summary { cursor: pointer; color: var(--muted); }
+table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12px 2px 0; font-weight: 400; } th { color: var(--muted); }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--page); padding: 4px 8px; border-radius: 6px; font-size: 12px; display: none; z-index: 2; }
+@media (max-width: 900px) { .wide { grid-template-columns: minmax(0, 1fr); } .stage { min-height: 320px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>GoldSrc Gym</h1>
+    <span class="state" role="status"><span class="dot" id="dot"></span><span id="status">Connecting</span></span>
+    <span class="muted" id="about"></span><span class="grow"></span>
+    <button id="pause" disabled>Pause</button>
+    <button id="stop" disabled>Stop and save</button>
+  </header>
+  <section class="tiles" aria-label="Summary">
+    <div class="panel tile"><span class="muted">Training progress</span><b class="num" id="t-steps">0</b><span class="muted" id="t-total"></span><div class="progress"><i id="bar" style="width:0"></i></div></div>
+    <div class="panel tile"><span class="muted">Places per episode</span><b class="num" id="t-places">0</b><span class="muted" id="t-compare"></span></div>
+    <div class="panel tile"><span class="muted">Speed</span><b class="num" id="t-speed">0</b><span class="muted">decisions per second</span></div>
+    <div class="panel tile"><span class="muted">Engines running</span><b class="num" id="t-engines">0</b><span class="muted" id="t-crashes"></span></div>
+    <div class="panel tile"><span class="muted">Bugs noticed</span><b class="num" id="t-bugs">0</b><span class="muted">different kinds per map</span></div>
+  </section>
+  <section class="wide">
+    <div class="panel map">
+      <div class="head"><h2 id="plan-title">Floor plan</h2><span class="muted"><span class="key" style="--c:var(--wall)"><i></i>walls seen</span><span class="key" style="--c:var(--accent-soft)"><i></i>places visited</span></span></div>
+      <div class="stage"><canvas id="plan" role="img" aria-label="Floor plan with the position of every engine"></canvas></div>
+      <p class="muted" style="margin:8px 0 0">Drawn from what the agents have seen since this panel started. All floors are drawn on top of each other. Click a number to follow that engine.</p>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <div class="head"><h2 id="sel-title">Engine 1</h2><span class="muted"><span class="key" style="--c:var(--brush)"><i></i>door or object</span><span class="key" style="--c:var(--person)"><i></i>person</span></span></div>
+        <canvas id="big" width="32" height="18" style="image-rendering:pixelated" role="img" aria-label="What the selected engine sees"></canvas>
+        <dl class="facts num" id="facts"></dl>
+      </div>
+      <div class="panel">
+        <div class="head"><h2>Is it learning?</h2><span class="muted">places visited per episode</span></div>
+        <canvas id="curve" role="img" aria-label="Places visited per episode over training"></canvas>
+        <details><summary>Show as table</summary><div style="max-height:200px;overflow:auto"><table class="num" id="table"></table></div></details>
+      </div>
+    </div>
+  </section>
+  <section><div class="head"><h2>Engines</h2><span class="muted">Bright is near, dark is far</span></div><div class="engines" id="engines"></div></section>
+  <section class="panel" id="bugs-panel" hidden><h2 style="margin-bottom:8px">Engine bugs noticed in this run</h2><ul id="bugs"></ul></section>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = n => Math.round(n).toLocaleString("en-US");
+let state = null, selected = 0, plan = {walls: [], visited: []}, planMap = "", hits = [], hover = -1;
+
+const NAMES = {starting: "Starting", "random baseline": "Measuring random input", "scripted baseline": "Measuring the scripted explorer", training: "Training", "final test": "Final test", paused: "Paused", finished: "Finished"};
+const RULES = {L1_HULL_ALL_SOLID: "Player stuck in solid geometry", L1_ENGINE_WORKER_CRASH: "Engine crashed or froze", L1_NAN_OR_INF: "Invalid numbers in the player state"};
+
+function describe(a) {
+  const out = [];
+  if (a.forward > 0) out.push("forward"); if (a.forward < 0) out.push("back");
+  if (a.side > 0) out.push("step right"); if (a.side < 0) out.push("step left");
+  if (a.turn > 0) out.push("turn left"); if (a.turn < 0) out.push("turn right");
+  if (a.look > 0) out.push("look down"); if (a.look < 0) out.push("look up");
+  for (const [bit, name] of [[1, "attack"], [2, "jump"], [4, "duck"], [32, "use"]]) if (a.buttons & bit) out.push(name);
+  return out.length ? out.join(", ") : "standing still";
+}
+function condition(e, info) {
+  if (info?.disabled) return ["bad", "Switched off"];
+  if (e.wedged) return ["bad", "Stuck in a wall"];
+  if (e.health <= 0) return ["bad", "Dead"];
+  if (info && info.since_new > 100) return ["warn", "Nothing new lately"];
+  return ["good", "Exploring"];
+}
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+function paintView(canvas, e) {
+  const ctx = canvas.getContext("2d"), img = ctx.createImageData(32, 18), d = bytes(e.depth), k = bytes(e.kind);
+  const tint = {2: rgb(css("--brush")), 3: rgb(css("--person"))};
+  for (let i = 0; i < d.length; i++) {
+    const light = 0.12 + 0.88 * (1 - d[i] / 255), base = tint[k[i]] || [214, 214, 210], boost = tint[k[i]] ? Math.min(1, light + 0.35) : light;
+    for (let c = 0; c < 3; c++) img.data[i * 4 + c] = base[c] * boost;
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+function fit(canvas) {
+  const r = canvas.getBoundingClientRect(), s = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(r.width * s) || canvas.height !== Math.round(r.height * s)) { canvas.width = Math.round(r.width * s); canvas.height = Math.round(r.height * s); }
+  const ctx = canvas.getContext("2d"); ctx.setTransform(s, 0, 0, s, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+  return [ctx, r.width, r.height];
+}
+function paintPlan() {
+  const [ctx, w, h] = fit($("plan")), here = state.live.map((e, i) => [e, i]).filter(([e]) => e.map === planMap);
+  hits = [];
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const grow = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+  for (let i = 0; i < plan.visited.length; i += 2) grow(plan.visited[i] * 32, plan.visited[i + 1] * 32);
+  for (const [e] of here) grow(e.x, e.y);
+  if (x1 < x0) return;
+  x0 -= 260; y0 -= 260; x1 += 260; y1 += 260;
+  const s = Math.min(w / (x1 - x0), h / (y1 - y0)), ox = (w - (x1 - x0) * s) / 2, oy = (h - (y1 - y0) * s) / 2;
+  const X = x => ox + (x - x0) * s, Y = y => h - oy - (y - y0) * s;
+  ctx.fillStyle = css("--accent-soft");
+  for (let i = 0; i < plan.visited.length; i += 2) ctx.fillRect(X(plan.visited[i] * 32), Y(plan.visited[i + 1] * 32 + 32), 32 * s + .5, 32 * s + .5);
+  ctx.fillStyle = css("--wall");
+  for (let i = 0; i < plan.walls.length; i += 2) ctx.fillRect(X(plan.walls[i] * 16), Y(plan.walls[i + 1] * 16 + 16), Math.max(1, 16 * s), Math.max(1, 16 * s));
+  const sel = state.live[selected];
+  if (sel && sel.map === planMap && sel.trail.length > 3) {
+    ctx.strokeStyle = css("--accent"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath();
+    for (let i = 0; i < sel.trail.length; i += 2) ctx[i ? "lineTo" : "moveTo"](X(sel.trail[i]), Y(sel.trail[i + 1]));
+    ctx.stroke();
+  }
+  here.sort((a, b) => (a[1] === selected) - (b[1] === selected));
+  for (const [e, i] of here) {
+    const x = X(e.x), y = Y(e.y), on = i === selected, a = -e.yaw * Math.PI / 180;
+    ctx.strokeStyle = on ? css("--accent") : css("--text"); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 17, y + Math.sin(a) * 17); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fillStyle = on ? css("--accent") : css("--text"); ctx.fill(); ctx.strokeStyle = css("--surface"); ctx.stroke();
+    ctx.fillStyle = on ? "#ffffff" : css("--surface"); ctx.font = "600 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(i + 1, x, y + .5);
+    hits.push([x, y, i]);
+  }
+}
+function paintCurve() {
+  const [ctx, w, h] = fit($("curve")), run = state.run, pts = run.history || [], base = Object.entries(run.baselines || {});
+  const L = 34, R = 12, T = 10, B = 22, top = Math.max(50, ...pts.map(p => p.cells), ...base.map(b => b[1])) * 1.1;
+  const right = Math.max(run.total_steps || 1, pts.length ? pts[pts.length - 1].steps : 1);
+  const X = v => L + v / right * (w - L - R), Y = v => h - B - v / top * (h - T - B);
+  ctx.font = "11px system-ui"; ctx.textBaseline = "middle"; ctx.lineWidth = 1;
+  const step = top > 300 ? 100 : top > 120 ? 50 : 25;
+  for (let v = 0; v <= top; v += step) { ctx.strokeStyle = css("--line"); ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(w - R, Y(v)); ctx.stroke(); ctx.fillStyle = css("--muted"); ctx.textAlign = "right"; ctx.fillText(v, L - 6, Y(v)); }
+  ctx.textAlign = "left"; ctx.fillText("0", L, h - 9); ctx.textAlign = "right"; ctx.fillText(fmt(right) + " decisions", w - R, h - 9);
+  ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = css("--muted");
+  for (const [name, v] of base) { ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(w - R, Y(v)); ctx.stroke(); ctx.fillText(name + " " + Math.round(v), w - R, Y(v) - 8); }
+  ctx.setLineDash([]);
+  if (pts.length) {
+    ctx.strokeStyle = css("--accent"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath();
+    pts.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](X(p.steps), Y(p.cells))); ctx.stroke();
+    const show = hover >= 0 && hover < pts.length ? hover : pts.length - 1, p = pts[show];
+    if (hover >= 0) { ctx.strokeStyle = css("--line"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(p.steps), T); ctx.lineTo(X(p.steps), h - B); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(X(p.steps), Y(p.cells), 4.5, 0, 7); ctx.fillStyle = css("--accent"); ctx.fill(); ctx.strokeStyle = css("--surface"); ctx.lineWidth = 2; ctx.stroke();
+  }
+  $("curve")._pick = mx => pts.length ? pts.reduce((b, p, i) => Math.abs(X(p.steps) - mx) < Math.abs(X(pts[b].steps) - mx) ? i : b, 0) : -1;
+}
+function facts(rows) {
+  $("facts").replaceChildren(...rows.flatMap(([k, v]) => { const a = document.createElement("dt"), b = document.createElement("dd"); a.textContent = k; b.textContent = v; return [a, b]; }));
+}
+function cards(live, engines) {
+  const box = $("engines");
+  while (box.children.length > live.length) box.lastChild.remove();
+  while (box.children.length < live.length) {
+    const i = box.children.length, b = document.createElement("button");
+    b.className = "engine"; b.onclick = () => { selected = i; planMap = ""; draw(); };
+    b.innerHTML = '<span class="row"><b></b><span class="state" style="font-weight:400"><span class="dot"></span><span></span></span></span><canvas width="32" height="18" style="image-rendering:pixelated"></canvas><span class="row num"><span></span><span class="muted"></span></span><span class="muted" style="min-height:2.9em"></span>';
+    box.append(b);
+  }
+  live.forEach((e, i) => {
+    const b = box.children[i], info = engines[i], [level, text] = condition(e, info), head = b.children[0].children, foot = b.children[2].children;
+    b.setAttribute("aria-pressed", i === selected); head[0].textContent = "Engine " + (i + 1);
+    head[1].children[0].className = "dot " + level; head[1].children[1].textContent = text;
+    paintView(b.children[1], e); foot[0].textContent = (info ? info.places : 0) + " places"; foot[1].textContent = e.map; b.children[3].textContent = describe(e.action);
+  });
+}
+function draw() {
+  const run = state && state.run;
+  if (!run) { $("status").textContent = "Waiting for a training run"; $("about").textContent = "Start one with: goldsrc-gym campaign"; return; }
+  const status = state.active ? run.status : run.status === "finished" ? "finished" : "lost";
+  $("status").textContent = NAMES[status] || (status === "lost" ? "Not responding" : status);
+  $("dot").className = "dot " + (status === "paused" ? "warn" : status === "lost" ? "bad" : status === "finished" ? "" : "good");
+  $("about").textContent = `Map ${run.map || ""}`;
+  $("pause").disabled = $("stop").disabled = !state.active; $("pause").textContent = run.status === "paused" ? "Resume" : "Pause";
+  const total = run.total_steps || 0, last = (run.history || []).slice(-1)[0], base = run.baselines || {}, engines = run.engines || [], crashes = engines.reduce((n, e) => n + e.crashes, 0);
+  $("t-steps").textContent = total ? Math.floor(100 * run.steps / total) + "%" : "0%"; $("t-total").textContent = `${fmt(run.steps)} of ${fmt(total)} decisions`; $("bar").style.width = (total ? 100 * run.steps / total : 0) + "%";
+  $("t-places").textContent = last ? fmt(last.cells) : "..."; $("t-compare").textContent = base["random input"] ? `random input reaches ${fmt(base["random input"])}` : "average of the latest episodes";
+  $("t-speed").textContent = last ? fmt(last.steps_per_s) : "..."; $("t-engines").textContent = state.live.length - engines.filter(e => e.disabled).length; $("t-crashes").textContent = crashes === 1 ? "1 crash, restarted" : crashes + " crashes";
+  $("t-bugs").textContent = (run.bugs || []).length; $("bugs-panel").hidden = !(run.bugs || []).length;
+  $("bugs").replaceChildren(...(run.bugs || []).map(b => { const li = document.createElement("li"); li.textContent = `${RULES[b.rule] || b.summary} on ${b.map} at ${b.at.join(", ")}`; return li; }));
+  if (state.live.length) {
+    selected = Math.min(selected, state.live.length - 1);
+    const e = state.live[selected], info = engines[selected];
+    if (planMap !== e.map) { planMap = e.map; loadPlan(); }
+    $("plan-title").textContent = `Floor plan of ${planMap}`; $("sel-title").textContent = `Engine ${selected + 1}`;
+    paintView($("big"), e); paintPlan(); cards(state.live, engines);
+    facts([["Doing", describe(e.action)], ["State", condition(e, info)[1]], ["Places", info ? fmt(info.places) : "0"], ["Maps", info ? info.maps.join(", ") : e.map], ["Health", e.health], ["Speed", e.speed + " units per second"], ["Position", `${e.x}, ${e.y}, ${e.z}`]]);
+  }
+  paintCurve();
+  $("table").innerHTML = "<tr><th>Decisions</th><th>Places</th><th>Maps</th></tr>" + (run.history || []).map(p => `<tr><td>${fmt(p.steps)}</td><td>${fmt(p.cells)}</td><td>${p.maps.toFixed(2)}</td></tr>`).join("");
+}
+async function loadPlan() { try { const m = planMap, r = await fetch("/api/plan/" + encodeURIComponent(m)); const p = await r.json(); if (m === planMap) plan = p; } catch {} }
+async function poll() {
+  try { state = await (await fetch("/api/state")).json(); draw(); }
+  catch { $("status").textContent = "Panel server is not running"; $("dot").className = "dot bad"; $("pause").disabled = $("stop").disabled = true; }
+  setTimeout(poll, document.hidden ? 1500 : 150);
+}
+const control = action => fetch("/api/control/" + action, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}});
+$("pause").onclick = () => control(state.run.status === "paused" ? "resume" : "pause");
+$("stop").onclick = () => { if (confirm("Stop this training? What it has learned so far is saved.")) control("stop"); };
+$("plan").onclick = ev => { const r = ev.target.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, near = hits.map(([a, b, i]) => [Math.hypot(a - x, b - y), i]).sort((a, b) => a[0] - b[0])[0]; if (near && near[0] < 22) { selected = near[1]; draw(); } };
+$("curve").onmousemove = ev => { const c = $("curve"), r = c.getBoundingClientRect(), i = c._pick ? c._pick(ev.clientX - r.left) : -1; hover = i; if (i < 0) return; const p = state.run.history[i], t = $("tip"); t.textContent = `${fmt(p.steps)} decisions: ${fmt(p.cells)} places, ${p.maps.toFixed(2)} maps`; t.style.display = "block"; t.style.left = Math.min(ev.clientX + 12, innerWidth - 230) + "px"; t.style.top = ev.clientY - 30 + "px"; paintCurve(); };
+$("curve").onmouseleave = () => { hover = -1; $("tip").style.display = "none"; };
+setInterval(loadPlan, 2000); poll();
+</script>
+</body>
+</html>
