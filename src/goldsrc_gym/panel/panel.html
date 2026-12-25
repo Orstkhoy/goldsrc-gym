@@ -57,6 +57,9 @@ select { font: inherit; color: var(--text); background: var(--surface); border: 
 #a-thought { font-size: 20px; line-height: 1.35; font-weight: 600; margin: 4px 0 8px; min-height: 2.7em; } #a-want { margin: 0 0 6px; font-weight: 600; } #a-note:empty { display: none; }
 #a-thoughts, #a-diary { max-height: 300px; overflow: auto; } #a-letter-text { white-space: pre-wrap; } #a-letter { margin-top: 8px; }
 #a-situation { white-space: pre-wrap; max-height: 240px; overflow: auto; }
+#a-talk { display: grid; gap: 8px; max-height: 320px; overflow: auto; } #a-talk p { margin: 0; padding: 8px 12px; border-radius: 12px; max-width: 80%; width: fit-content; overflow-wrap: anywhere; }
+#a-talk .you { justify-self: end; background: var(--accent-soft); } #a-talk .he { background: var(--sunken); }
+#a-say { display: flex; gap: 8px; margin-top: 10px; } #a-words { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .a-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); } .a-line > :last-child { flex: none; } .a-old { opacity: .5; }
 .a-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } @media (max-width: 900px) { .a-three { grid-template-columns: minmax(0, 1fr); } }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
@@ -69,7 +72,7 @@ select { font: inherit; color: var(--text); background: var(--surface); border: 
 .chip { background: var(--sunken); border-radius: 6px; padding: 1px 8px; font: 12px/1.6 ui-monospace, monospace; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; justify-content: end; }
 body[data-page=aerzu] header > :not(h1):not(.grow) { display: none; } /* these belong to the bots */
-.actions .main, #a-wake { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.actions .main, #a-wake, #a-send { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 .meter { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--sunken); vertical-align: middle; margin: 0 8px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); }
 pre { white-space: pre-wrap; background: var(--sunken); padding: 10px; border-radius: 8px; margin: 6px 0 0; font: 12px/1.5 ui-monospace, monospace; }
 dialog { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 64px); } dialog::backdrop { background: rgb(0 0 0 / .55); }
@@ -158,6 +161,11 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
           <p id="a-thought"></p><p id="a-want"></p><p class="error" id="a-note"></p>
           <div id="a-thoughts"></div>
         </div>
+      </section>
+      <section class="panel">
+        <div class="head"><h2>Talk to him</h2><span class="muted">He answers himself and can get things wrong</span></div>
+        <div id="a-talk" role="log" aria-live="polite"></div>
+        <form id="a-say"><input id="a-words" maxlength="400" autocomplete="off" placeholder="Ask him something" aria-label="Ask him something"><button id="a-send">Send</button></form>
       </section>
       <section class="a-three">
         <div class="panel"><div class="head"><h2>Where he is</h2></div><canvas id="a-place" role="img" aria-label="Map around him with his way and his goal"></canvas></div>

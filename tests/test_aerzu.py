@@ -20,10 +20,10 @@ import unittest
 import numpy as np
 
 from goldsrc_gym import EngineWorkerConfig
-from goldsrc_gym.agents import is_torch_available, letters
+from goldsrc_gym.agents import is_torch_available, letters, talk
 from goldsrc_gym.agents.inner_life import DECISION_S, PATIENCE_S, STICK_S, InnerLife
 from goldsrc_gym.agents.mail import MailSettings
-from goldsrc_gym.agents.mind import Mind, MindError, MindServer
+from goldsrc_gym.agents.mind import SELF, Mind, MindError, MindServer
 from goldsrc_gym.envs.aerzu_file import Bed, last_state, write_state
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.map_things import Thing, read_things
@@ -249,10 +249,10 @@ class TestPanelTab(Folder):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-        def ask(method: str, path: str) -> tuple[int, Any]:
+        def ask(method: str, path: str, body: str = "") -> tuple[int, Any]:
             c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
             headers = {"X-GoldSrc-Panel": "1"} | ({"Cookie": f"gsr_panel={key}"} if key else {})
-            c.request(method, path, headers=headers)
+            c.request(method, path, body.encode() if body else None, headers)
             r = c.getresponse()
             data = r.read()
             c.close()
@@ -285,6 +285,14 @@ class TestPanelTab(Folder):
         write_state(self.bed.live, {"status": "awake"})
         self.assertEqual(ask("POST", "/api/aerzu/sleep")[0], 200)
         self.assertEqual([self.bed.bell_rings(), self.bed.bell_rings()], [True, False])
+
+    def test_he_hears_everything_once_and_only_while_awake(self) -> None:
+        ask = self.serve(key="k" * 20)  # also from a phone
+        self.assertEqual(ask("POST", "/api/aerzu/say", "Hello?")[0], 409)
+        write_state(self.bed.live, {"status": "awake"})
+        self.assertEqual([ask("POST", "/api/aerzu/say", t)[0] for t in ("Who are\nyou?", "  ", "x" * 5000, "Wer bist du, \u00c4rzu?")], [200, 409, 409, 200])
+        self.assertEqual(self.bed.listen(), ["Who are you?", "Wer bist du, \u00c4rzu?"])
+        self.assertEqual(self.bed.listen(), [])
 
     def test_a_phone_can_look_but_not_wake_him(self) -> None:
         ask = self.serve(key="k" * 20)
@@ -372,7 +380,7 @@ class TestOneBrain(Folder):
         engine.write_text(FLAT_WORLD, encoding="utf-8")
         hall = "Hi,\nI ran through a big empty hall and there was nobody in it. I liked the echo very much."
         fake = self.model(
-            lambda system, _u: f"Subject: Hall\n{hall}" if system == letters.TASK else '{"thought": "So much space!", "want": "way_back"}'
+            lambda system, _u: f"Subject: Hall\n{hall}" if system == letters.TASK else "You: I am Aerzu \u2014 it is me!" if system == talk.WHO else '{"thought": "So much space!", "want": "way_back"}'
         )
         posted: list[tuple[str, str, str]] = []
         said: list[str] = []
@@ -387,6 +395,13 @@ class TestOneBrain(Folder):
         while time.monotonic() < end and not (posted and life.counts["thoughts"] > 3 and any(t["new"] for t in list(life.thoughts))):
             time.sleep(0.05)
         self.assertTrue(any(t["new"] for t in list(life.thoughts)), "he follows a thought")
+        self.assertTrue(life.bed.say("Who are you?"))
+        while time.monotonic() < end and not (life.talk and life.talk[-1]["he"] and any("Who are you?" in u for s, u in fake.heard if s == SELF)):
+            time.sleep(0.05)
+        self.assertEqual([(t["you"], t["he"]) for t in life.talk], [("Who are you?", f"I am {letters.NAME}, it is me!")])
+        question = next(u for s, u in fake.heard if s == talk.WHO)
+        self.assertIn("Right now I am on the map c1a0", question)
+        self.assertTrue(any("My friend said to me: Who are you?" in u for s, u in fake.heard if s == SELF), "he also hears it while he plays")
         awake = last_state(self.dir / "live.json")
         assert awake is not None
         self.assertEqual([s for s in said if "does not work" in s], [])

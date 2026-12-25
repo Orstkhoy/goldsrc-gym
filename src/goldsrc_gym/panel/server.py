@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from goldsrc_gym.envs.aerzu_file import Bed
+from goldsrc_gym.envs.aerzu_file import MAX_WORDS, Bed
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
 from goldsrc_gym.panel.inbox import BugInbox
@@ -329,7 +329,8 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._may_enter():
                 self._json(401, {"error": "open the link again"})
                 return
-            if parts not in (["api", "control", "pause"], ["api", "control", "resume"]) and parts[3:4] != ["verdict"]:
+            allowed = (["api", "control", "pause"], ["api", "control", "resume"], ["api", "aerzu", "say"])
+            if parts not in allowed and parts[3:4] != ["verdict"]:
                 self._json(403, {"error": "only on the computer itself"})
                 return
         if len(parts) == 4 and parts[:2] == ["api", "bugs"] and parts[3] == "issue" and self.server.inbox is not None:
@@ -337,6 +338,12 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": True, "url": self.server.inbox.create_issue(parts[2])})
             except IssueError as exc:
                 self._json(409, {"ok": False, "error": str(exc)})
+            return
+        if parts == ["api", "aerzu", "say"]:
+            size = self.headers.get("Content-Length", "")
+            text = self.rfile.read(int(size)).decode("utf-8", "replace") if size.isdigit() and int(size) <= 4 * MAX_WORDS else ""
+            ok = self.server.bed.say(text)
+            self._json(200 if ok else 409, {"ok": ok})
             return
         ok = self._act(parts)
         self._json(200 if ok else 409, {"ok": ok})

@@ -5,7 +5,7 @@
   const bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
   const COLS = 32, ROWS = 18, small = document.createElement("canvas"); small.width = COLS; small.height = ROWS;
   const name = id => id.replace(/_/g, " ");
-  let now = null, plan = null, planMap = "", shownThoughts = "", shownDiary = "";
+  let now = null, plan = null, planMap = "", shownThoughts = "", shownDiary = "", shownTalk = "";
 
   function fit(canvas) {
     const r = canvas.getBoundingClientRect(), k = devicePixelRatio || 1, w = Math.round(r.width * k), h = Math.round(r.height * k);
@@ -73,6 +73,9 @@
     $("a-reached").textContent = `${now.counts.reached} of ${now.counts.wishes}`; $("a-deaths").textContent = now.counts.deaths; $("a-situation").textContent = now.situation;
     $("a-letter").hidden = !now.letter; if (now.letter) { $("a-letter-title").textContent = now.letter.subject; $("a-letter-text").textContent = now.letter.text; }
     const t = now.thoughts.slice(1, 16), key = JSON.stringify(t.map(x => x.at)); if (key !== shownThoughts) { shownThoughts = key; list($("a-thoughts"), t, x => { const p = el("div", undefined, "a-line"); p.append(el("span", x.text), el("span", x.want ? name(x.want) : "no goal", x.new ? "chip" : "chip a-old")); return p; }); }
+    const said = JSON.stringify(now.talk); if (said !== shownTalk) {
+      shownTalk = said; $("a-talk").replaceChildren(...(now.talk || []).flatMap(t => [el("p", t.you, "you"), el("p", t.he || "He is thinking ...", t.he ? "he" : "he muted")])); $("a-talk").scrollTop = $("a-talk").scrollHeight;
+    }
     const d = now.diary.slice(0, 14), dkey = JSON.stringify(d.map(x => x.at)) + Math.floor(Date.now() / 5000); if (dkey !== shownDiary) { shownDiary = dkey; list($("a-diary"), d, x => { const p = el("div", undefined, "a-line"); p.append(el("span", x.text), el("span", ago(x.at), "muted num")); return p; }); }
   }
 
@@ -86,6 +89,11 @@
     document.body.dataset.page = page;
     try { sessionStorage.setItem("page", page); } catch {} if (page === "bots") dispatchEvent(new Event("resize")); else loadPlan(); }
   const tell = what => fetch("/api/aerzu/" + what, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}});
+  $("a-say").onsubmit = async ev => {
+    ev.preventDefault(); const box = $("a-words"), text = box.value.trim(); if (!text) return; box.value = "";
+    let ok = false; try { ok = (await fetch("/api/aerzu/say", {method: "POST", headers: {"X-GoldSrc-Panel": "1"}, body: text})).ok; } catch {}
+    if (!ok) { box.value = text; $("a-note").textContent = "He did not hear that. Is he awake?"; }
+  };
   $("a-wake").onclick = () => tell("wake"); $("a-sleep").onclick = () => tell("sleep");
   $("to-bots").onclick = () => show("bots"); $("to-aerzu").onclick = () => show("aerzu");
   let start = "bots"; try { start = sessionStorage.getItem("page") || start; } catch {} if (location.hash === "#aerzu") start = "aerzu"; show(start === "aerzu" ? "aerzu" : "bots");

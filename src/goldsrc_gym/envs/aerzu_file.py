@@ -1,6 +1,6 @@
 """
 Rank 4: The small files between the living bot and the control panel: what he sees and thinks, how to wake him up,
-and the wish that he goes to sleep.
+the wish that he goes to sleep, and what his owner says to him.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from goldsrc_gym.envs.live_run import _write_atomic, read_json
 
 SCHEMA = "goldsrc-gym.aerzu.v1"
 AWAKE_S = 12.0  # loading the next map takes a moment
+MAX_WORDS = 400  # letters in one question
 
 
 def live_file() -> pathlib.Path:
@@ -80,6 +81,24 @@ class Bed:
             return False
         self.bell.write_text(json.dumps({"at": time.time()}), encoding="utf-8")
         return True
+
+    def say(self, text: str) -> bool:
+        """Leave something for him to hear. Only while he is awake, so that nothing old waits for him."""
+        text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+        if not text or len(text) > MAX_WORDS or not self.state()["active"]:
+            return False
+        _write_atomic(self.live.with_name(f"heard-{time.time_ns()}.json"), {"text": text})
+        return True
+
+    def listen(self) -> list[str]:
+        """The bot asks this. Everything that was said since the last time, in order."""
+        heard = []
+        for path in sorted(self.live.parent.glob("heard-*.json")):
+            text = (read_json(path) or {}).get("text")
+            path.unlink(missing_ok=True)
+            if isinstance(text, str) and text:
+                heard.append(text[:MAX_WORDS])
+        return heard
 
     def bell_rings(self) -> bool:
         """The bot asks this. A bell from before he woke up is thrown away in `wake_up` and at his start."""

@@ -23,6 +23,7 @@ import torch
 from goldsrc_gym.agents.inner_life import DECISION_S, InnerLife, body_words, screen
 from goldsrc_gym.agents.letters import write_letter
 from goldsrc_gym.agents.mind import FOCUS, Mind, MindError, Thought
+from goldsrc_gym.agents.talk import answer
 from goldsrc_gym.agents.one_brain import OneBrain, moved_by_mind, wish_vector
 from goldsrc_gym.envs.aerzu_file import Bed, live_file, write_state
 from goldsrc_gym.envs.atlas import Atlas
@@ -74,6 +75,7 @@ class Life:
         self.diary: deque[dict[str, Any]] = deque(maxlen=THOUGHTS_KEPT)
         self.inner = InnerLife(things, tell=lambda text: self.diary.append({"at": time.time(), "text": text}))
         self.counts = {"thoughts": 0, "maps": 0, "letters": 0}
+        self.talk: deque[dict[str, Any]] = deque(maxlen=20)
         self.last_letter: dict[str, Any] | None = None
         self.trail: deque[tuple[int, int]] = deque(maxlen=1500)
         self._lock = threading.Lock()
@@ -81,6 +83,7 @@ class Life:
         self._state = torch.zeros(1, len(brain.usual_state))
         self._mind_note = "" if mind is not None else "He plays without a language model"
         self._thinking = 0.0
+        self._feeling = ""
 
     # -- the mind ------------------------------------------------------------------------------------------------------
 
@@ -114,6 +117,24 @@ class Life:
             new = self.inner.want(thought.want)
             self.thoughts.append({"at": time.time(), "text": thought.text, "want": thought.want, "new": new})
 
+    # -- his owner -----------------------------------------------------------------------------------------------------
+
+    def _listen_and_answer(self, mind: Mind) -> None:
+        while not self.stop.wait(0.2):
+            for question in self.bed.listen():
+                entry = {"at": time.time(), "you": question, "he": ""}
+                with self._lock:
+                    before = [(t["you"], t["he"]) for t in self.talk if t["he"]]
+                    self.talk.append(entry)
+                    # He also hears it while he plays, so it can change what he thinks and wants
+                    self.inner.event(f"My friend said to me: {question}")
+                try:
+                    said = answer(mind, question, self.facts(), before)
+                except MindError as exc:
+                    said = f"({exc})"
+                with self._lock:
+                    entry["he"] = said
+
     # -- letters -------------------------------------------------------------------------------------------------------
 
     def facts(self) -> str:
@@ -121,7 +142,11 @@ class Life:
         with self._lock:
             c, lines = {**self.counts, **self.inner.counts}, [d["text"] for d in self.diary]
             thoughts = [t["text"] for t in list(self.thoughts)[-6:] if t["text"]]
+            goal = f"I am going to {self.inner.wish.option.id}." if self.inner.wish else "I have no goal at the moment."
+            now = f"Right now I am on the map {self.inner.senses.stem} and know {self.inner.places} places here. {goal}"
+            seen = ", ".join(o.id for o in self.inner.senses.options if o.box is not None) or "nothing with a name"
         out = [
+            f"{now} In front of me I see: {seen}. {self._feeling}",
             f"Since I woke up I thought {c['thoughts']} times, played {c['maps']} maps and died {c['deaths']} times.",
             f"I set myself {c['wishes']} goals, like doors or buttons, and reached {c['reached']} of them.",
             "My diary, oldest first: " + " ".join(lines[-25:]),
@@ -167,9 +192,11 @@ class Life:
         threads = []
         if self.mind is not None:
             threads.append(threading.Thread(target=self._think_all_the_time, args=(self.mind,), name="aerzu-mind", daemon=True))
+            threads.append(threading.Thread(target=self._listen_and_answer, args=(self.mind,), name="aerzu-ears", daemon=True))
             if self.letters is not None:
                 threads.append(threading.Thread(target=self._write_home, args=(self.mind, self.letters), name="aerzu-letters", daemon=True))
         self.bed.bell_rings()  # an old one does not count
+        self.bed.listen()
         for thread in threads:
             thread.start()
         try:
@@ -214,7 +241,9 @@ class Life:
                     self.inner.notice(raw, here, env.visited(0), pressed_use=bool(BUTTONS[int(choice[0, 4])] & int(ButtonMask.USE)))
                     seen = tuple(torch.from_numpy(a) for a in (obs.view, obs.memory, obs.body))
                     choice, worth, moved, chances = self._decide(seen)
-                    self._situation = self.inner.situation(raw, body=body_words(chances, worth))
+                    feeling = body_words(chances, worth)
+                    self._feeling = f"My health is {raw.health} of 100. {feeling}"
+                    self._situation = self.inner.situation(raw, body=feeling)
                 self._show(raw, here, choice[0], worth, moved)
                 obs, _, died, _ = env.step(choice)
                 if died[0]:
@@ -269,6 +298,7 @@ class Life:
         with self._lock:
             state = {
                 "thoughts": list(self.thoughts)[::-1], "diary": list(self.diary)[::-1], "letter": self.last_letter,
+                "talk": [dict(t) for t in self.talk],
                 "counts": {**self.counts, **self.inner.counts}, "mind_note": self._mind_note, "has_mind": self.mind is not None, **changes,
             }  # fmt: skip
         write_state(self.out, state)
