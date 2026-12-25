@@ -44,7 +44,7 @@ What the language model writes is only used as text. If it names a goal that is 
 
 He can learn a way from you. In his tab, **Teach him** names the map where he needs help most. **Start a lesson** opens GoldSrc Reborn there and records what you do. Play the normal way and close the game when you are done.
 
-A moment later he knows where you walked, jumped, ducked and pressed use, on every map you went through. If he is awake, he drops everything and tries it. From then on, **your way** is one of the things he can want, and he likes to follow it.
+A moment later he knows where you walked, jumped, ducked, pressed use and hit something, on every map you went through. If he is awake, he drops everything and tries it. From then on, **your way** is one of the things he can want, and he likes to follow it.
 
 - The panel needs `--game-bin` and `--game-dir` for this, and a GoldSrc Reborn that knows `--record`.
 - While you record, you move by the same rules as he does, for example without automatic bunny hopping. Your own settings come back afterwards.
@@ -52,7 +52,7 @@ A moment later he knows where you walked, jumped, ducked and pressed use, on eve
 - Lessons stay in `lessons/` in his folder, where you can delete them.
 - Recordings of the original Half-Life work too: type `record myrun` in its console, play, and type `stop`. The panel notices new ones by itself and leaves older ones alone. It only reads in the folder of the game.
 
-He follows your way, not your keys. On it, he walks straight, climbs ladders facing the way you faced, and jumps only where you jumped. If a door is closed that was open for you, he gets stuck, notices it and looks for another way or a button.
+He follows your way, not your keys. On it, he walks straight, climbs ladders facing the way you faced, and jumps only where you jumped. He picks up what you walked over, for example the crowbar, and hits what you hit. If a door is closed that was open for you, he gets stuck, notices it and looks for another way or a button.
 
 `needs.json` in his folder can say which maps come first: `{"needs": [{"map": "t0a0a", "why": "Many ladders."}]}`. Without it, the maps with the most ladders come first.
 

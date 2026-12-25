@@ -14,7 +14,7 @@ import math
 
 import numpy as np
 
-from goldsrc_gym.envs.map_things import USABLE, Thing
+from goldsrc_gym.envs.map_things import ITEM, USABLE, Thing
 from goldsrc_gym.types import LocomotionFlags, Observation
 
 FOV_X_DEG, FOV_Y_DEG = 90.0, 60.0
@@ -60,6 +60,7 @@ class Option:
     jump: bool = False  # somebody jumped or ducked here
     duck: bool = False
     climb: bool = False  # and here they climbed, where a jump lets go of the ladder
+    hit: bool = False  # somebody hit something here
     exact: bool = False  # the way there matters, not only the place
 
     @property
@@ -101,6 +102,7 @@ class Senses:
     options: list[Option] = field(default_factory=list)
     _mins: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))
     _maxs: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))
+    items: list[Thing] = field(default_factory=list)
     events: deque[str] = field(default_factory=lambda: deque(maxlen=6))
 
     def new_life(self) -> None:
@@ -109,7 +111,9 @@ class Senses:
 
     def look(self, obs: Observation, stem: str, been: Callable[[float, float, float], bool]) -> list[Option]:
         if stem != self.stem:
-            self.stem, self.things = stem, self.read_map(stem)
+            everything = self.read_map(stem)
+            self.stem, self.things = stem, [t for t in everything if t.word != ITEM]
+            self.items = [t for t in everything if t.word == ITEM]  # his rays cannot tell them apart yet, so he does not see them
             self._mins = np.array([thing.mins for thing in self.things], dtype=float).reshape(-1, 3)
             self._maxs = np.array([thing.maxs for thing in self.things], dtype=float).reshape(-1, 3)
             self.known.clear()

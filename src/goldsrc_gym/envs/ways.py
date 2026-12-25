@@ -1,5 +1,5 @@
 """
-Rank 4: Ways that a person has shown: where they went on every map, and where they jumped, ducked or pressed use.
+Rank 4: Ways that a person has shown: where they went on every map, and where they jumped, ducked, pressed use or hit something.
 
 They come out of recordings of the original game, and the bot can follow them like somebody who has watched a friend.
 Kept on this computer, never in this repository.
@@ -23,8 +23,8 @@ from goldsrc_gym.envs.live_run import _write_atomic, read_json
 from goldsrc_gym.types import ButtonMask
 
 FRIEND, SOMEBODY = "friend", "somebody"
-JUMP, DUCK, USE = 1, 2, 4
-CLIMB = 8  # only in a `Step`, found out from the ladders of the map
+JUMP, DUCK, USE, HIT = 1, 2, 4, 8
+CLIMB = 16  # only in a `Step`, found out from the ladders of the map
 POINT_UNITS = 32.0
 JUMP_IN_PLACE = 64.0  # units in one tick. More is a loaded game or a teleporter
 WAYS_PER_MAP = 6
@@ -58,14 +58,17 @@ def ways_of(parts: Sequence[DemoPart], who: str) -> list[tuple[str, Way]]:
 
 def _points(m: np.ndarray) -> np.ndarray:
     rows: list[tuple[float, ...]] = []
-    last, keys, held = None, 0, True
+    last, keys, held, hitting = None, 0, True, False
     for tick in m:
         here = tick["origin"].astype(float)
         buttons = int(tick["buttons"])
         use = bool(buttons & ButtonMask.USE)
         keys |= JUMP * bool(buttons & ButtonMask.JUMP) | DUCK * bool(tick["eye"] < 20.0)
         pressed, held = use and not held, use
-        if last is None or pressed or np.linalg.norm(here - last) >= POINT_UNITS:
+        hit = bool(buttons & ButtonMask.ATTACK1)
+        keys |= HIT * hit
+        swings, hitting = hit and not hitting, hit
+        if last is None or pressed or swings or np.linalg.norm(here - last) >= POINT_UNITS:
             rows.append((*here, float(tick["yaw"]), float(tick["pitch"]), keys | USE * pressed))
             last, keys = here, 0
     return np.array(rows, dtype=np.float32).reshape(-1, 6)
@@ -142,6 +145,7 @@ class Follower:
         self.index = 0
         self._since = 0.0
         self._on_course = 0.0
+        self._been_at: set[int] = set()  # items
         self._done: set[int] = set()
         self._wait_until = 0.0
         self.ended = ""  # why the last way was left: the end, or stuck
@@ -149,6 +153,7 @@ class Follower:
     def forget(self) -> None:
         self.stem, self.way, self.index = "", None, 0
         self._done, self._wait_until = set(), 0.0
+        self._been_at: set[int] = set()
 
     def _find(self, ways: list[Way], here: np.ndarray, clock: float) -> bool:
         best = None
@@ -167,9 +172,12 @@ class Follower:
 
     def step(
         self, stem: str, here: np.ndarray, clock: float, sees: Callable[[np.ndarray], np.ndarray], *, pressed_use: bool,
-        ladders: Sequence[tuple[Sequence[float], Sequence[float]]] = (),
+        ladders: Sequence[tuple[Sequence[float], Sequence[float]]] = (), items: Sequence[Sequence[float]] = (),
     ) -> Step | None:  # fmt: skip
-        """`sees` tells which of some points the eyes reach right now. `ladders` are the lowest and highest corners of each."""
+        """
+        `sees` tells which of some points the eyes reach right now. `ladders` are the lowest and highest corners of each,
+        and `items` the places of things that can be picked up.
+        """
         if stem != self.stem:
             self.forget()
             self.stem = stem
@@ -192,12 +200,21 @@ class Follower:
         if self.index >= len(points) - 2:
             return self._arrived()
         reachable = d if gate is None else d[: gate + 1]
+        item = self._item_ahead(points, here, items)
+        if item is not None and item[0] < len(reachable):
+            reachable = reachable[: item[0] + 1]
+        else:
+            item = None
         nearest = int(np.argmin(reachable))
         if nearest > 0 and reachable[nearest] < 96.0:
             self.index, self._since = self.index + nearest, clock
             gate = None if gate is None else gate - nearest
+            item = None if item is None else (item[0] - nearest, item[1])
         elif clock - self._since > STUCK_S or reachable.min() > LOST:
-            if clock - self._since > STUCK_S and gate == 0:
+            if clock - self._since > STUCK_S and item is not None:
+                self._been_at.add(item[1])  # it is gone, or it cannot be reached
+                self._since = clock
+            elif clock - self._since > STUCK_S and gate == 0:
                 self.index += 1  # pressing use does nothing here, so go on without it
                 self._since = clock
             else:
@@ -206,7 +223,25 @@ class Follower:
                 return None
         if self.index >= len(points) - 1:
             return self._arrived()
+        if item is not None and item[0] <= 2:
+            x, y, _ = items[item[1]]
+            left = float(np.linalg.norm(np.diff(points[self.index :, :3], axis=0), axis=1).sum())
+            return Step(self.way.who, (float(x), float(y), float(here[2]) + 28.0), 0, left)
         return self._ahead(points, here, sees, gate, ladders)
+
+    def _item_ahead(self, points: np.ndarray, here: np.ndarray, items: Sequence[Sequence[float]]) -> tuple[int, int] | None:
+        """The next thing that the person walked over, for example a crowbar. Without it, the rest of the way may be closed."""
+        best = None
+        for k, item in enumerate(items):
+            off = points[self.index : self.index + 60, :3] - np.asarray(item, dtype=float)
+            if math.dist(here[:2], item[:2]) < 30.0 and abs(here[2] - item[2]) < 72.0:
+                self._been_at.add(k)
+            if k in self._been_at:
+                continue
+            near = np.flatnonzero((np.hypot(off[:, 0], off[:, 1]) < 36.0) & (np.abs(off[:, 2]) < 60.0))
+            if len(near) and (best is None or near[0] < best[0]):
+                best = (int(near[0]), k)
+        return best
 
     def _start_again_after_a_fall(self, points: np.ndarray, here: np.ndarray, clock: float) -> None:
         """Off a ladder, for example. Then the next point hangs in the air, and an earlier one is right here."""
@@ -232,10 +267,11 @@ class Follower:
         keys = int(np.bitwise_or.reduce(rest[:2, 5].astype(int))) & JUMP | int(np.bitwise_or.reduce(rest[:4, 5].astype(int))) & DUCK
         if gate == 0 or (gate is not None and np.linalg.norm(rest[gate, :3] - here) < 56.0):
             # Stand here and look where the person looked when they pressed use
-            x, y, z, yaw, pitch, _ = (float(v) for v in rest[gate])
-            a, b = math.radians(yaw), math.radians(-pitch)
-            at = (x + 64.0 * math.cos(a) * math.cos(b), y + 64.0 * math.sin(a) * math.cos(b), z + 28.0 + 64.0 * math.sin(b))
-            return Step(self.way.who, at, keys | USE, left)
+            return Step(self.way.who, _in_view(rest[gate], 64.0), keys | USE, left)
+        swings = np.flatnonzero(rest[: 4 if gate is None else gate + 1, 5].astype(int) & HIT)
+        if len(swings) and np.linalg.norm(rest[swings[0], :3] - here) < 80.0:
+            # Walk into it and look where the person looked, until it breaks and the way is free
+            return Step(self.way.who, _in_view(rest[swings[0]], 96.0), keys | HIT, left)
         last = 11 if gate is None else gate + 1
         climb = _first_climb(rest[:last].astype(float), ladders)
         if climb is not None:
@@ -258,6 +294,13 @@ class Follower:
         up = min(max(-pitch, 30.0), 70.0) if piece[1, 2] > piece[0, 2] else -min(max(pitch, 50.0), 70.0)
         z = here[2] + 28.0 + math.dist((x, y), here[:2]) * math.tan(math.radians(up))
         return Step(self.way.who, (float(x), float(y), float(z)), CLIMB, left)
+
+
+def _in_view(point: np.ndarray, far: float) -> tuple[float, float, float]:
+    """What the person had in front of their eyes there."""
+    x, y, z, yaw, pitch, _ = (float(v) for v in point)
+    a, b = math.radians(yaw), math.radians(-pitch)
+    return (x + far * math.cos(a) * math.cos(b), y + far * math.sin(a) * math.cos(b), z + 28.0 + far * math.sin(b))
 
 
 def _first_climb(piece: np.ndarray, ladders: Sequence[tuple[Sequence[float], Sequence[float]]]) -> int | None:

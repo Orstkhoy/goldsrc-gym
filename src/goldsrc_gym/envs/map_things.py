@@ -33,6 +33,8 @@ WORDS = {
     "func_train": "lift",
     "func_tracktrain": "train",
 }
+ITEM = "item"  # weapons, ammunition and so on, which are picked up by walking over them
+ITEM_NAMES = ("weapon_", "ammo_", "item_")
 USABLE = frozenset({"door", "button", "valve", "health_station", "suit_charger", "mounted_gun", "train"})
 
 
@@ -63,6 +65,14 @@ def read_things(bsp: pathlib.Path) -> list[Thing]:
     numbers: dict[str, int] = {}
     for block in re.findall(r"\{([^}]*)\}", text):
         keys = dict(re.findall(r'"([^"]*)" "([^"]*)"', block))
+        if keys.get("classname", "").startswith(ITEM_NAMES):
+            try:
+                x, y, z = (float(v) for v in keys.get("origin", "").split())
+            except ValueError:
+                continue
+            numbers[ITEM] = numbers.get(ITEM, 0) + 1
+            things.append(Thing(f"{ITEM}_{numbers[ITEM]}", ITEM, (x - 16.0, y - 16.0, z), (x + 16.0, y + 16.0, z + 16.0)))
+            continue
         word = WORDS.get(keys.get("classname", ""))
         model = keys.get("model", "")
         if word is None or not model.startswith("*") or not model[1:].isdigit() or int(model[1:]) >= len(models):

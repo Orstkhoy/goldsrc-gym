@@ -13,7 +13,7 @@ from goldsrc_gym.envs import classroom
 from goldsrc_gym.envs.classroom import Classroom, Homework
 from goldsrc_gym.envs.demo_file import MOMENT, DemoPart
 from goldsrc_gym.envs.play_file import read_play
-from goldsrc_gym.envs.ways import CLIMB, DUCK, FRIEND, JUMP, SOMEBODY, STUCK_S, USE, Follower, Step, Way, WayBook, ways_of
+from goldsrc_gym.envs.ways import CLIMB, DUCK, FRIEND, HIT, JUMP, SOMEBODY, STUCK_S, USE, Follower, Step, Way, WayBook, ways_of
 from goldsrc_gym.types import ButtonMask
 from test_aerzu import look
 from test_compare_original import recording
@@ -100,6 +100,40 @@ class TestFollowing(Folder):
             f.step("c1a0", np.array([x, 0.0, 0.0]), float(k), everything, pressed_use=False)
             f.index = max(f.index, len(self.book.on("c1a0")[0].points) - 4) if k == 1 else f.index
         self.assertEqual(f.ended, "the end")
+
+    def test_he_hits_what_the_person_hit(self) -> None:
+        part = walk()
+        part.moments["buttons"][100:130] = int(ButtonMask.ATTACK1)  # from x = 400 on
+        part.moments["pitch"][100] = 20.0
+        self.book.add(ways_of([part], FRIEND))
+        f = Follower(self.book)
+        before = f.step("c1a0", np.array([200.0, 0.0, 0.0]), 0.0, everything, pressed_use=False)
+        there = f.step("c1a0", np.array([384.0, 0.0, 0.0]), 1.0, everything, pressed_use=False)
+        after = f.step("c1a0", np.array([700.0, 0.0, 0.0]), 2.0, everything, pressed_use=False)
+        assert before is not None and there is not None and after is not None
+        self.assertEqual((bool(before.keys & HIT), bool(there.keys & HIT), bool(after.keys & HIT)), (False, True, False))
+        self.assertGreater(there.at[0], 450.0)
+        self.assertLess(there.at[2], 10.0, "it looks down like the person")
+
+    def test_he_picks_up_what_the_person_picked_up(self) -> None:
+        f = self.follow()
+        crowbar = [(400.0, 24.0, -30.0), (400.0, 300.0, 0.0)]  # and one that the person did not walk over
+
+        def at(x: float, y: float, clock: float) -> Step:
+            step = f.step("c1a0", np.array([x, y, 0.0]), clock, everything, pressed_use=False, items=crowbar)
+            assert step is not None
+            return step
+
+        at(300.0, -40.0, 0.0)
+        for k in range(3):  # he cuts the corner
+            step = at(420.0 + 20.0 * k, -40.0, 1.0 + k)
+            self.assertEqual(step.at[:2], (400.0, 24.0), "back to the crowbar")
+        self.assertGreater(at(405.0, 10.0, 4.5).at[0], 430.0, "he has it, so he goes on")
+        # If it cannot be reached, he goes on after a while
+        f.forget()
+        at(400.0, -60.0, 10.0)
+        self.assertGreater(at(400.0, -60.0, 10.5 + STUCK_S).at[1], 0.0)
+        self.assertGreater(at(440.0, -60.0, 11.0 + STUCK_S).at[0], 460.0)
 
     def test_it_does_not_run_past_a_button(self) -> None:
         f = self.follow(use_at=100)  # at x = 400, looking to the left

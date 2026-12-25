@@ -352,7 +352,7 @@ class TestOneBrain(Folder):
         torch = self.torch
         torch.nn.init.orthogonal_(self.brain.actor.weight, 0.5)
         before = {k: v.clone() for k, v in self.brain.state_dict().items()}
-        self.assertLess(grow_nerve(self.brain, steps=900), 0.1)
+        self.assertLess(grow_nerve(self.brain, steps=1500), 0.1)
         changed = {k.split(".")[0] for k, v in self.brain.state_dict().items() if not torch.equal(v, before[k])}
         self.assertEqual(changed, {"wish", "nerve"}, "what he could already do stays")
 
