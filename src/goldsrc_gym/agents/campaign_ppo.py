@@ -73,8 +73,11 @@ class CampaignPolicy(nn.Module):
         return logits, self.critic(h).squeeze(-1)
 
 
-def _tensors(obs: CampaignObs) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    return torch.from_numpy(obs.view), torch.from_numpy(obs.memory), torch.from_numpy(obs.body)
+Seen = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+
+
+def look_at(obs: CampaignObs, players: slice | list[int] = slice(None)) -> Seen:
+    return torch.from_numpy(obs.view[players]), torch.from_numpy(obs.memory[players]), torch.from_numpy(obs.body[players])
 
 
 def _log_prob(logits: list[torch.Tensor], actions: torch.Tensor) -> torch.Tensor:
@@ -82,10 +85,88 @@ def _log_prob(logits: list[torch.Tensor], actions: torch.Tensor) -> torch.Tensor
 
 
 @torch.no_grad()
-def _sample(policy: CampaignPolicy, obs: CampaignObs, rng: torch.Generator) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    logits, value = policy(*_tensors(obs))
+def sample(policy: CampaignPolicy, seen: Seen, rng: torch.Generator) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    logits, value = policy(*seen)
     actions = torch.cat([torch.multinomial(lp.exp(), 1, generator=rng) for lp in logits], dim=-1)
     return actions, _log_prob(logits, actions), value
+
+
+class Rollout:
+    """What some players saw, did and got, decision by decision. The material for one `improve()`."""
+
+    def __init__(self) -> None:
+        self._seen: list[Seen] = []
+        self._actions: list[torch.Tensor] = []
+        self._log_probs: list[torch.Tensor] = []
+        self._values: list[torch.Tensor] = []
+        self._rewards: list[torch.Tensor] = []
+        self._ends: list[torch.Tensor] = []
+
+    @property
+    def decisions(self) -> int:
+        return sum(len(r) for r in self._rewards)
+
+    def decide(self, seen: Seen, actions: torch.Tensor, log_probs: torch.Tensor, values: torch.Tensor) -> None:
+        # A decision without an outcome, for example because the map failed, does not count
+        for items in (self._seen, self._actions, self._log_probs, self._values):
+            del items[len(self._rewards) :]
+        self._seen.append(seen)
+        self._actions.append(actions)
+        self._log_probs.append(log_probs)
+        self._values.append(values)
+
+    def outcome(self, rewards: np.ndarray, died: np.ndarray) -> None:
+        self._rewards.append(torch.from_numpy(np.array(rewards, dtype=np.float32)))
+        self._ends.append(torch.from_numpy(np.array(died, dtype=np.float32)))
+
+    def time_up(self, still_worth: torch.Tensor, gamma: float) -> None:
+        """The episode ended by the clock. That is not a failure, so count what the last state was still worth."""
+        self._rewards[-1] += gamma * still_worth * (1.0 - self._ends[-1])
+        self._ends[-1] = torch.ones_like(self._ends[-1])
+
+    def keep_players(self, players: list[int]) -> None:
+        self._seen = [(v[players], m[players], b[players]) for v, m, b in self._seen]
+        for name in ("_actions", "_log_probs", "_values", "_rewards", "_ends"):
+            setattr(self, name, [x[players] for x in getattr(self, name)])
+
+    def finish(self, next_value: torch.Tensor, gamma: float, gae_lambda: float) -> tuple[list[torch.Tensor], torch.Tensor, torch.Tensor]:
+        """Return `(views, memories, bodies, actions, log_probs)`, the advantages and the returns, one row per decision."""
+        steps = len(self._rewards)
+        advantages: list[torch.Tensor] = [next_value] * steps
+        running = torch.zeros_like(next_value)
+        for t in reversed(range(steps)):
+            alive = 1.0 - self._ends[t]
+            delta = self._rewards[t] + gamma * next_value * alive - self._values[t]
+            running = delta + gamma * gae_lambda * alive * running
+            advantages[t] = running
+            next_value = self._values[t]
+        batch = [torch.cat(x[:steps]) for x in (*(list(c) for c in zip(*self._seen)), self._actions, self._log_probs)]
+        adv = torch.cat(advantages)
+        return batch, adv, adv + torch.cat(self._values[:steps])
+
+
+def improve(
+    policy: CampaignPolicy, optimizer: torch.optim.Optimizer, rollout: Rollout, next_value: torch.Tensor,
+    cfg: CampaignPpoConfig, rng: torch.Generator,
+) -> float:
+    """One PPO update. `next_value` is what the state after the last decision is worth. Returns the mean entropy."""
+    batch, adv, returns = rollout.finish(next_value, cfg.gamma, cfg.gae_lambda)
+    entropy_sum = 0.0
+    for _ in range(cfg.epochs):
+        for idx in torch.randperm(len(adv), generator=rng).chunk(cfg.minibatches):
+            logits, value = policy(batch[0][idx], batch[1][idx], batch[2][idx])
+            ratio = (_log_prob(logits, batch[3][idx]) - batch[4][idx]).exp()
+            a = adv[idx]
+            a = (a - a.mean()) / (a.std() + 1e-8)
+            policy_loss = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
+            entropy = -sum((lp.exp() * lp).sum(-1) for lp in logits).mean()
+            loss = policy_loss + 0.5 * (value - returns[idx]).pow(2).mean() - cfg.entropy * entropy
+            optimizer.zero_grad()
+            loss.backward()
+            nn.utils.clip_grad_norm_(policy.parameters(), 0.5)
+            optimizer.step()
+            entropy_sum += float(entropy.detach())
+    return entropy_sum / (cfg.epochs * cfg.minibatches)
 
 
 def train_campaign(
@@ -108,61 +189,25 @@ def train_campaign(
 
     for update in range(updates):
         optimizer.param_groups[0]["lr"] = cfg.lr * (1.0 - update / updates)
-        views, memories, bodies = [], [], []
-        actions, log_probs, values = [], [], []
-        rewards = torch.zeros(T, N)
-        ends = torch.zeros(T, N)
-        for t in range(T):
-            action, log_prob, value = _sample(policy, obs, rng)
-            for store, item in zip((views, memories, bodies), _tensors(obs)):
-                store.append(item)
-            actions.append(action)
-            log_probs.append(log_prob)
-            values.append(value)
+        rollout = Rollout()
+        for _ in range(T):
+            looked = look_at(obs)
+            action, log_prob, value = sample(policy, looked, rng)
+            rollout.decide(looked, action, log_prob, value)
             obs, reward, died, time_up = env.step(action.numpy())
-            rewards[t] = torch.from_numpy(reward)
-            ends[t] = torch.from_numpy(died.astype(np.float32))
+            rollout.outcome(reward, died)
             if env.live is not None and env.live.stop_requested:
                 return policy
             if time_up:
-                # Running out of time is not a failure, so count what the last state was still worth
                 with torch.no_grad():
-                    rewards[t] += cfg.gamma * policy(*_tensors(obs))[1] * (1.0 - ends[t])
-                ends[t] = 1.0
+                    rollout.time_up(policy(*look_at(obs))[1], cfg.gamma)
                 obs = env.reset()
 
         with torch.no_grad():
-            next_value = policy(*_tensors(obs))[1]
-        value_t = torch.stack(values)
-        advantages = torch.zeros(T, N)
-        running = torch.zeros(N)
-        for t in reversed(range(T)):
-            alive = 1.0 - ends[t]
-            delta = rewards[t] + cfg.gamma * next_value * alive - value_t[t]
-            running = delta + cfg.gamma * cfg.gae_lambda * alive * running
-            advantages[t] = running
-            next_value = value_t[t]
-
+            next_value = policy(*look_at(obs))[1]
         if env.live is not None:
             env.live.publish(steps=(update + 1) * T * N)
-        batch = [torch.cat(x) for x in (views, memories, bodies, actions, log_probs)]
-        adv = advantages.reshape(-1)
-        returns = adv + value_t.reshape(-1)
-        entropy_sum = 0.0
-        for _ in range(cfg.epochs):
-            for idx in torch.randperm(T * N, generator=rng).chunk(cfg.minibatches):
-                logits, value = policy(batch[0][idx], batch[1][idx], batch[2][idx])
-                ratio = (_log_prob(logits, batch[3][idx]) - batch[4][idx]).exp()
-                a = adv[idx]
-                a = (a - a.mean()) / (a.std() + 1e-8)
-                policy_loss = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
-                entropy = -sum((lp.exp() * lp).sum(-1) for lp in logits).mean()
-                loss = policy_loss + 0.5 * (value - returns[idx]).pow(2).mean() - cfg.entropy * entropy
-                optimizer.zero_grad()
-                loss.backward()
-                nn.utils.clip_grad_norm_(policy.parameters(), 0.5)
-                optimizer.step()
-                entropy_sum += float(entropy.detach())
+        entropy = improve(policy, optimizer, rollout, next_value, cfg, rng)
 
         recent = env.finished[seen:]
         if recent:
@@ -173,7 +218,7 @@ def train_campaign(
                 "cells": float(np.mean([e.cells for e in recent])),
                 "maps": float(np.mean([len(e.maps) for e in recent])),
                 "deaths": float(np.mean([e.died for e in recent])),
-                "entropy": entropy_sum / (cfg.epochs * cfg.minibatches),
+                "entropy": entropy,
                 "steps_per_s": steps / (time.perf_counter() - started),
             }
             if env.live is not None:
@@ -185,7 +230,7 @@ def train_campaign(
 
 def policy_player(policy: CampaignPolicy, seed: int) -> Chooser:
     rng = torch.Generator().manual_seed(seed)
-    return lambda obs: _sample(policy, obs, rng)[0].numpy()
+    return lambda obs: sample(policy, look_at(obs), rng)[0].numpy()
 
 
 def save_policy(policy: CampaignPolicy, path: pathlib.Path) -> pathlib.Path:
@@ -196,6 +241,8 @@ def save_policy(policy: CampaignPolicy, path: pathlib.Path) -> pathlib.Path:
 
 
 def load_policy(path: pathlib.Path) -> CampaignPolicy:
+    """Read a policy from `goldsrc-gym campaign`, or the bot that learns in the hunts."""
+    state = torch.load(pathlib.Path(path).expanduser(), weights_only=True)
     policy = CampaignPolicy()
-    policy.load_state_dict(torch.load(pathlib.Path(path).expanduser(), weights_only=True))
+    policy.load_state_dict(state["policy"] if "policy" in state else state)
     return policy

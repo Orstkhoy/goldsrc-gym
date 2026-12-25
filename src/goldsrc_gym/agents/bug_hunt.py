@@ -8,17 +8,28 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 import pathlib
 import time
+from typing import Protocol
+
+import numpy as np
 
 from goldsrc_gym.agents.players import Chooser, mixed_player, play, random_player, scripted_player
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.bug_lab import BugLab, engine_build_id
 from goldsrc_gym.envs.bug_store import BugReport, BugStore
-from goldsrc_gym.envs.campaign_env import CampaignEnv
+from goldsrc_gym.envs.campaign_env import CampaignEnv, CampaignObs
 from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool, split_game_dir
 
 SINGLE_PLAYER_MAPS = ("t0a0*.bsp", "c[0-5]a*.bsp")
 ROUND_SECONDS = 120.0  # normal rounds take well under a minute. A map that crawls must not eat the whole night
+
+
+class Learner(Protocol):
+    """A bot that gets better from hunt to hunt, see `hunt_learner.HuntLearner`. Hunting works without PyTorch."""
+
+    def take_seats(self, first: int, step: int) -> Chooser: ...
+    def saw(self, rewards: np.ndarray, died: np.ndarray) -> None: ...
+    def learn(self, last: CampaignObs, *, broken_engines: Sequence[int] = ()) -> bool: ...
 
 
 @dataclass(slots=True)
@@ -30,6 +41,7 @@ class HuntResult:
     known_again: int = 0
     discarded: list[str] = field(default_factory=list)
     failed_maps: dict[str, str] = field(default_factory=dict)
+    places: dict[str, list[float]] = field(default_factory=dict)  # per kind of player: places found in each round
 
 
 def single_player_maps(game_dir: pathlib.Path) -> list[str]:
@@ -50,6 +62,7 @@ def hunt(
     episode_steps: int = 750,
     seed: int = 0,
     policy: Callable[[int], Chooser] | None = None,
+    learner: Learner | None = None,
     live: LiveRun | None = None,
     atlas: Atlas | None = None,
     enough: Callable[[BugReport], bool] = lambda _report: False,
@@ -58,7 +71,7 @@ def hunt(
 ) -> HuntResult:
     """
     Go through `maps` again and again, with different players each time, until the time is up,
-    `rounds` are done, or a new report is `enough`.
+    `rounds` are done, or a new report is `enough`. A `learner` plays along and trains after every round.
     """
     if not maps:
         raise ValueError("No maps to play")
@@ -92,10 +105,27 @@ def hunt(
                     seconds_left=max(0.0, seconds - (time.perf_counter() - started)),
                 )
             env = CampaignEnv(pool, episode_steps=episode_steps, live=live, atlas=atlas)
-            players = [scripted_player(round_seed), random_player(round_seed)]
+            players = {"script": scripted_player(round_seed), "random": random_player(round_seed)}
             if policy is not None:
-                players.append(policy(round_seed))
-            play(env, mixed_player(players), seconds=ROUND_SECONDS)
+                players["trained"] = policy(round_seed)
+            if learner is not None:
+                players["learner"] = learner.take_seats(len(players), len(players) + 1)
+            last: list[CampaignObs] = []
+
+            def on_step(obs: CampaignObs, rewards: np.ndarray, died: np.ndarray) -> None:
+                last[:] = [obs]
+                if learner is not None:
+                    learner.saw(rewards, died)
+
+            play(env, mixed_player(list(players.values())), seconds=ROUND_SECONDS, on_step=on_step)
+            places = env.places_per_engine()
+            for k, name in enumerate(players):
+                if seats := places[k :: len(players)]:
+                    result.places.setdefault(name, []).append(float(np.mean(seats)))
+            if learner is not None and last:
+                if live is not None:
+                    live.publish(status="learning")
+                learner.learn(last[0], broken_engines=pool.disabled_workers)
             if atlas is not None:
                 atlas.save(force=True)
             result.maps_played += 1
