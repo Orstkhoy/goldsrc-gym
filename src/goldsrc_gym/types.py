@@ -28,6 +28,7 @@ class SlotFlags(IntFlag):
     EPISODE_DONE = 1 << 2
     MILESTONE_REACHED = 1 << 3
     WORKER_READY = 1 << 4
+    CAN_PLACE = 1 << 5
 
 
 class ButtonMask(IntFlag):

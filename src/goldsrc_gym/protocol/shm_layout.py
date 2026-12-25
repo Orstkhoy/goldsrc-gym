@@ -5,12 +5,14 @@ and zero-copy `mmap` / shared-memory ring buffer view.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import ctypes
 import mmap
 import numpy as np
 
 from goldsrc_gym.types import (
     ActionCmd,
+    ButtonMask,
     Observation,
     OracleTelemetry,
     RAY_H,
@@ -25,6 +27,8 @@ GSR_QA_SHM_MAGIC = 0x4753514153484D31
 GSR_QA_SHM_ABI_VERSION = 2
 EXPECTED_SLOT_SIZE = 67136
 
+REQUEST_RESET = 1  # values of `reset_requested`
+REQUEST_PLACE = 2
 EXPECTED_BLOCK_OFFSETS: dict[str, int] = {
     "magic": 0,
     "step_ticks": 48,
@@ -143,6 +147,20 @@ class SharedMemorySlotBuffer:
         self.slot.button_mask = c.button_mask
         self.slot.weapon_select = c.weapon_select
         self.slot.strict_scripts = 1 if strict_scripts else 0
+        self.slot.req_seq = int(self.slot.ack_seq) + 1
+        return int(self.slot.req_seq)
+
+    def write_place(
+        self, origin: Sequence[float], velocity: Sequence[float], yaw_deg: float, pitch_deg: float, *, ducking: bool = False
+    ) -> int:
+        """Ask the engine to put the player there. Clear `reset_requested` when it has answered."""
+        for k in range(3):
+            self.slot.origin_g[k] = float(origin[k])
+            self.slot.velocity_g[k] = float(velocity[k])
+        self.slot.view_angles_deg[0] = float(yaw_deg)
+        self.slot.view_angles_deg[1] = float(pitch_deg)
+        self.slot.button_mask = int(ButtonMask.DUCK) if ducking else 0
+        self.slot.reset_requested = REQUEST_PLACE
         self.slot.req_seq = int(self.slot.ack_seq) + 1
         return int(self.slot.req_seq)
 

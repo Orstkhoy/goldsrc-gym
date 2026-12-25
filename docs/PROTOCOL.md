@@ -19,6 +19,12 @@ Each engine has its own memory segment, called a slot. The gym creates it and pa
 
 If `reset_requested` is 1, the worker starts the map again instead of playing. If `skip_view` is 1, it does not update the depth view, which makes replays faster.
 
+### Place the player
+
+If `reset_requested` is 2, the worker puts the player at `origin_g`, with `velocity_g` and `view_angles_deg`, all three written by the gym. The player is ducked if `button_mask` contains the duck key, and has full health. The world goes on as it is. No tick is played.
+
+A placed player is no fair player any more, so the worker sets `FORCED_NOCLIP_OR_CHEAT` in `taint_flags` until the next reset. Only [the comparison with the original game](COMPARING.md) uses this command. A worker that knows it sets bit 5 of `slot_flags`.
+
 ## Memory layout
 
 A slot has 67,136 bytes, which is a multiple of 64. All numbers are little-endian. The current layout version is 2, and a worker with another version refuses to start.

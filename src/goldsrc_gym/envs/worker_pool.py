@@ -337,6 +337,20 @@ class EngineWorkerHandle:
         self.begin_step(action)
         return self.finish_step()
 
+    def place(
+        self, origin: Sequence[float], velocity: Sequence[float], yaw_deg: float, pitch_deg: float, *, ducking: bool = False
+    ) -> None:
+        """Put the player at an exact place. The engine marks such a run as tainted until the next reset."""
+        if not self.shm.buffer.slot.slot_flags & int(SlotFlags.CAN_PLACE):
+            raise RuntimeError("This gsr_qa_worker cannot place the player. Build it from a newer GoldSrc Reborn")
+        self.shm.buffer.slot.skip_view = 1
+        self._pending_seq = self.shm.buffer.write_place(origin, velocity, yaw_deg, pitch_deg, ducking=ducking)
+        self._pending_deadline = time.perf_counter() + self.config.step_timeout_s
+        try:
+            self._wait_ack()
+        finally:
+            self.shm.buffer.slot.reset_requested = 0
+
     def send_replayed(self, cmd: ActionCmd, *, last: bool) -> None:
         self.shm.buffer.slot.skip_view = 0 if last else 1
         self._send(cmd, self.config.step_timeout_s)

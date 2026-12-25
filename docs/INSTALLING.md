@@ -62,6 +62,7 @@ Unless you choose another path, everything the gym saves is in the cache folder 
 | `bugs/` | [Bug reports](BUG_HUNTING.md#files-of-a-report) and the log of discarded alarms |
 | `hunter.pt`, `hunter-history.jsonl` | The [bot that learns in hunts](TRAINING.md#the-bot-that-learns-in-hunts) and its results |
 | `campaign/` | Policies trained with `campaign`, and alarms raised on the way |
+| `compare/` | The report of the [comparison with the original game](COMPARING.md) |
 | `exam/` | The private engine copy, reports and results of the [exam](EXAM.md) |
 | `maps/` | Floor plans for the control panel |
 | `runs/` | The state of running and finished hunts and trainings |

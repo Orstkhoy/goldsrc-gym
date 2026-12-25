@@ -6,6 +6,7 @@ New here? Start with the [project overview](../README.md) and [Installing](INSTA
 
 - [Installing](INSTALLING.md): the gym, the engine and optional packages, and where files are kept
 - [Bug hunting](BUG_HUNTING.md): what the bots notice, and how an alarm becomes a report
+- [Comparing with the original game](COMPARING.md): find where the engine moves the player differently
 - [Control panel](CONTROL_PANEL.md): watch the bots, judge bugs, create GitHub issues, use a phone
 - [Mail](MAIL.md): get bug reports by mail and answer them with one word
 - [Training](TRAINING.md): the bot that learns to explore real maps, and the one that learns in hunts
