@@ -398,9 +398,32 @@ def _cmd_check_bugs(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
-def _cmd_panel(port: int, open_browser: bool, game_bin: str | None, game_dir: str | None, issue_repo: str) -> int:
-    from goldsrc_gym.panel import BugInbox, IssueTracker, PanelServer, RunWatcher
+def _mail_phone_link(link: str) -> None:
+    """Mail the link to the user's own address, because nobody wants to type a key on a phone."""
+    settings, password = mail.load_settings(), mail.load_password()
+    if settings is None or password is None:
+        print("[PANEL] No mail sent. Set it up first: goldsrc-gym mail setup you@gmail.com", file=sys.stderr)
+        return
+    message = EmailMessage()
+    message["Subject"] = "Debug bots: the control panel on your phone"
+    message["From"] = message["To"] = settings.address
+    message.set_content(
+        f"Open this on your phone, in the same Wi-Fi as your PC:\n\n{link}\n\n"
+        "If it does not open, Windows Firewall on your PC is still in the way. The README shows how to allow it.\n\n"
+        "Keep the link to yourself. Whoever has it and is in your network can see and judge the bugs.\n"
+        "To lock out every phone, start the panel once with --phone --new-key.\n"
+    )
+    try:
+        mail.send(message, settings, password)
+        print(f"[PANEL] The link for your phone was mailed to {settings.address}", flush=True)
+    except (OSError, smtplib.SMTPException) as exc:
+        print(f"[PANEL] The link was not mailed: {type(exc).__name__}", file=sys.stderr)
 
+
+def _cmd_panel(args: argparse.Namespace) -> int:
+    from goldsrc_gym.panel import BugInbox, IssueTracker, PanelServer, RunWatcher, home_address, load_key
+
+    port, game_bin, game_dir, issue_repo = args.port, args.game_bin, args.game_dir, args.issue_repo
     watcher = RunWatcher()
     inbox = BugInbox(
         BugStore(),
@@ -413,15 +436,37 @@ def _cmd_panel(port: int, open_browser: bool, game_bin: str | None, game_dir: st
     except OSError as exc:
         print(f"[ERROR] Port {port} cannot be used ({exc}). Try another one with --port.", file=sys.stderr)
         return 1
+    phones = None
+    if args.phone:
+        host = home_address()
+        try:
+            if host is None:
+                raise OSError("this computer is not in a home network")
+            phones = PanelServer(watcher, server.server_port, inbox=inbox, host=host, key=load_key(new=args.new_key))
+        except OSError as exc:
+            print(f"[ERROR] Phones cannot be served: {exc}", file=sys.stderr)
+            server.server_close()
+            return 1
+        threading.Thread(target=phones.serve_forever, name="gsr-phones", daemon=True).start()
     watcher.start()
     print(f"[PANEL] {server.url} (Ctrl+C to close, training goes on)", flush=True)
-    if open_browser:
+    if phones is not None:
+        if args.mail_link:
+            _mail_phone_link(phones.phone_link)
+        else:
+            print(f"[PANEL] For your phone, in the same Wi-Fi: {phones.phone_link}", flush=True)
+        if sys.platform == "win32":
+            print("[PANEL] If the phone cannot open it, Windows Firewall is in the way. The README shows how to allow it", flush=True)
+    if not args.no_browser:
         webbrowser.open(server.url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if phones is not None:
+            phones.shutdown()
+            phones.server_close()
         server.server_close()
         watcher.close()
     return 0
@@ -583,6 +628,9 @@ def main(argv: list[str] | None = None) -> int:
         "--issue-repo", default="Orstkhoy/goldsrc-reborn", help="Where 'Create issue' posts. An empty name removes the button"
     )
     p_panel.add_argument("--no-browser", action="store_true", help="Only print the address")
+    p_panel.add_argument("--phone", action="store_true", help="Also serve phones in your home network that have the link")
+    p_panel.add_argument("--mail-link", action="store_true", help="With --phone: mail the link to yourself instead of printing it")
+    p_panel.add_argument("--new-key", action="store_true", help="With --phone: lock out every phone that had an old link")
 
     p_priors = sub.add_parser("train-priors", help="Fit cross-modal RayCLIP + VPT Inverse Dynamics priors")
     p_priors.add_argument("--episodes-per-gym", type=int, default=2)
@@ -615,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "campaign":
         return _cmd_campaign(args)
     if args.command == "panel":
-        return _cmd_panel(args.port, not args.no_browser, args.game_bin, args.game_dir, args.issue_repo)
+        return _cmd_panel(args)
     if args.command == "exam":
         return _cmd_exam(args)
     if args.command == "hunt":

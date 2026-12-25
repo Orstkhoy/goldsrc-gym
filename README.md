@@ -106,9 +106,23 @@ pip install -e ".[rl]"
 goldsrc-gym campaign --engine-bin path/to/gsr_qa_worker --game-dir "path/to/Half-Life" --map-stem c1a0
 ```
 
-While it runs, `goldsrc-gym panel` opens a control panel in your browser. It shows what every engine sees and does, a floor plan, the learning curve and the bugs found, and can pause or stop the training. It is only reachable from your own computer.
+While it runs, `goldsrc-gym panel` opens a control panel in your browser. It shows what every engine sees and does, a floor plan, the learning curve and the bugs found, and can pause or stop the training. It is only reachable from your own computer, unless you allow your phone.
 
 This trains for a million decisions, then compares the policy with random input and with a scripted explorer that never learns. Game files are only read from your installation.
+
+### The Panel on Your Phone
+
+```bash
+goldsrc-gym panel --phone --mail-link
+```
+
+This also serves the panel in your home network and mails you a link with a secret key. Open it on a phone in the same Wi-Fi, once is enough. On the phone you can look, judge bugs, pause and resume. Stopping a run, starting the game and posting issues still need the computer. `--new-key` locks out every phone that had an old link. The connection is not encrypted, so use it only in a network you trust.
+
+Windows Firewall blocks other devices at first. Allow the panel for your own private network once, in a PowerShell window that runs as administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName "GoldSrc Gym panel" -Direction Inbound -Protocol TCP -LocalPort 8765 -Profile Private -RemoteAddress LocalSubnet -Action Allow
+```
 
 ### Finding Engine Bugs
 

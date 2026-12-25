@@ -16,6 +16,7 @@ All notable changes to **`goldsrc-gym`** are documented in this file.
 - **Bug reports that replay (`#4`):** Reports store the right seed and starting state, and `replay_bug_bundle(path)` replays them. Finished states are no longer restart points. The bundle schema is `v2`.
 - **Video priors (`#5`):** `ingest-video` and training use the same trained priors. Video files made before this change must be ingested again.
 - **Procedural rooms (`#6`):** Every obstacle is visible to the agent. Policies trained before this change should be retrained.
+- **Panel on your phone (`#14`):** `goldsrc-gym panel --phone` serves the panel in your home network, only with a secret key. A phone can look, judge bugs, pause and resume.
 - **CI (`#2`, `#10`):** Jobs that never got a runner are started again, and macOS is paused until `goldsrc-reborn` `v1.0.0`.
 
 ## v0.1.1 — End-to-End Training Foundation, Live Engine Worker Supervisor & VPT/RayCLIP Prior Trainer (2026-12-24)
