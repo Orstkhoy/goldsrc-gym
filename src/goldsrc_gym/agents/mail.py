@@ -11,10 +11,13 @@ from collections.abc import Sequence
 import ctypes
 from dataclasses import asdict, dataclass
 from email.message import EmailMessage
+import hashlib
+import hmac
 import json
 import os
 import pathlib
 import re
+import secrets
 import smtplib
 import ssl
 import sys
@@ -24,6 +27,7 @@ from goldsrc_gym.envs.bug_store import BugReport
 SECRET_NAME = "goldsrc-gym-mail"
 PASSWORD_VARIABLE = "GSR_MAIL_PASSWORD"
 PANEL = "http://127.0.0.1:8765"
+ABOUT_HUNT = "hunt"
 _ADDRESS = re.compile(r"^[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+$")
 
 
@@ -120,7 +124,35 @@ def load_password(name: str = SECRET_NAME) -> str | None:
     return os.environ.get(PASSWORD_VARIABLE) or _stored_password(name)
 
 
-def _message(settings: MailSettings, subject: str, lines: Sequence[str]) -> EmailMessage:
+def reply_key_path() -> pathlib.Path:
+    return settings_path().with_name("mail-reply-key.txt")
+
+
+def load_reply_key(*, create: bool = False) -> str | None:
+    """The secret behind the codes in our mails. Without it, replies are switched off."""
+    path = reply_key_path()
+    if path.is_file():
+        return path.read_text(encoding="ascii").strip() or None
+    if not create:
+        return None
+    key = secrets.token_hex(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(key, encoding="ascii")
+    return key
+
+
+def reply_code(key: str, about: str) -> str:
+    """Proves that a reply answers our own mail about exactly this bug."""
+    return hmac.new(key.encode("ascii"), about.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
+def note(settings: MailSettings, subject: str, lines: Sequence[str], *, about: str = "") -> EmailMessage:
+    """A mail to the user's own address. With `about`, and if replies are switched on, it can be answered."""
+    key = load_reply_key() if about else None
+    if key is not None:
+        subject = f"{subject} [gsr-{reply_code(key, about)}]"
+        words = "status" if about == ABOUT_HUNT else "real, false, undo or status"
+        lines = [*lines, "", f"You can answer this mail with one word: {words}."]
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = message["To"] = settings.address
@@ -131,7 +163,7 @@ def _message(settings: MailSettings, subject: str, lines: Sequence[str]) -> Emai
 def bug_mail(settings: MailSettings, bug: BugReport) -> EmailMessage:
     """Sent as soon as a new bug is proven. Contains no local paths."""
     x, y, z = bug.at
-    return _message(
+    return note(
         settings,
         f"Debug bots: new bug on {bug.map}" + (", blocks the game" if bug.level == "blocker" else ""),
         [
@@ -144,6 +176,7 @@ def bug_mail(settings: MailSettings, bug: BugReport) -> EmailMessage:
             "",
             f"Watch and judge it in the control panel on your PC: {PANEL}",
         ],
+        about=bug.id,
     )
 
 
@@ -159,11 +192,11 @@ def summary_mail(
     lines += [f"Known bugs seen again: {known_again}", f"Alarms thrown away as harmless: {thrown_away}"]
     if bugs:
         lines += ["", f"Watch and judge the new ones in the control panel on your PC: {PANEL}"]
-    return _message(settings, f"Debug bots: hunt over, {count}", lines)
+    return note(settings, f"Debug bots: hunt over, {count}", lines, about=ABOUT_HUNT)
 
 
 def setup_mail(settings: MailSettings) -> EmailMessage:
-    return _message(
+    return note(
         settings,
         "Debug bots: mail works",
         ["From now on you get a mail for every new bug right away, and a short summary when a hunt ends."],
