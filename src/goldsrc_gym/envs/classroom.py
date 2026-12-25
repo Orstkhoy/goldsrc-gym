@@ -83,14 +83,19 @@ class Classroom:
         with self._lock:
             if self._lesson["status"] in ("none", "learned", "failed") and self.maps:
                 stem, why = self.next_map()
-                return {**self._lesson, "next": {"map": stem, "why": why}, "can_teach": self.game_bin is not None}
+                return {**self._lesson, "next": {"map": stem, "why": why}, "again": self._last_map(), "can_teach": self.game_bin is not None}
             return {**self._lesson, "can_teach": False}
 
-    def begin(self) -> bool:
+    def _last_map(self) -> str | None:
+        last = (read_json(self._file) or {}).get("map")
+        return last if last in self.maps else None
+
+    def begin(self, *, again: bool = False) -> bool:
+        """The next map, or once more the one of the last lesson, for example to show the way out of a gap."""
         with self._lock:
             if self.game_bin is None or self._lesson["status"] == "recording" or not self.maps or self._playing():
                 return False
-            stem, why = self.next_map()
+            stem, why = (self._last_map() or "", "Once more.") if again else self.next_map()
             if not _MAP.match(stem):
                 return False
             self.lessons.mkdir(parents=True, exist_ok=True)

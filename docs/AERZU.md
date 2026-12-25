@@ -44,6 +44,8 @@ What the language model writes is only used as text. If it names a goal that is 
 
 He can learn a way from you. In his tab, **Teach him** names the map where he needs help most. **Start a lesson** opens GoldSrc Reborn there and records what you do. Play the normal way and close the game when you are done.
 
+To show him the same map once more, press **Show t0a0a again**. That is useful when he falls into a gap, for example: fall in, climb out, and play on. He learns the way out, but does not jump in because you did.
+
 A moment later he knows where you walked, jumped, ducked, pressed use and hit something, on every map you went through. If he is awake, he drops everything and tries it. From then on, **your way** is one of the things he can want, and he likes to follow it.
 
 - The panel needs `--game-bin` and `--game-dir` for this, and a GoldSrc Reborn that knows `--record`.

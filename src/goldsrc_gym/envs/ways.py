@@ -30,6 +30,7 @@ JUMP_IN_PLACE = 64.0  # units in one tick. More is a loaded game or a teleporter
 WAYS_PER_MAP = 6
 NEAR_ENOUGH = 700.0  # a way that is further off cannot be found
 LOST = 260.0
+MIN_FALL = 6  # points
 STUCK_S = 12.0
 FELL_S = 0.6  # so long he has to be nearer to an earlier point, until he goes on from there
 _NAME = re.compile(r"^[a-z0-9_-]{1,31}$")
@@ -50,9 +51,7 @@ def ways_of(parts: Sequence[DemoPart], who: str) -> list[tuple[str, Way]]:
             continue
         far = np.linalg.norm(np.diff(m["origin"].astype(float), axis=0), axis=1)
         for piece in np.split(m, np.flatnonzero(far > JUMP_IN_PLACE) + 1):
-            points = _points(piece)
-            if len(points) >= 5:
-                found.append((part.map, Way(who, points)))
+            found += [(part.map, Way(who, points)) for points in _without_falls(_points(piece)) if len(points) >= 5]
     return found
 
 
@@ -72,6 +71,24 @@ def _points(m: np.ndarray) -> np.ndarray:
             rows.append((*here, float(tick["yaw"]), float(tick["pitch"]), keys | USE * pressed))
             last, keys = here, 0
     return np.array(rows, dtype=np.float32).reshape(-1, 6)
+
+
+def _without_falls(points: np.ndarray) -> list[np.ndarray]:
+    """
+    The way without the times when the person fell down and climbed back to where they had been, and before it every such time
+    as a way of its own. So the bot knows how to get out of a gap, but does not jump into it because the person did.
+    """
+    falls, k = [], 0
+    while k < len(points) - MIN_FALL:
+        back = np.flatnonzero(np.linalg.norm(points[k + MIN_FALL :, :3] - points[k, :3], axis=1) < 56.0)
+        for last in (k + MIN_FALL + int(b) for b in back[::-1]):
+            inside = points[k + 1 : last]
+            if inside[:, 2].min() < points[k, 2] - 72.0 and not (inside[:, 5].astype(int) & (USE | HIT)).any():
+                falls.append(points[k : last + 1])
+                points = np.concatenate([points[: k + 1], points[last:]])
+                break
+        k += 1
+    return [*falls, points]  # the book puts the last one first
 
 
 def is_finished(path: pathlib.Path) -> bool:
@@ -189,7 +206,8 @@ class Follower:
             return None
         assert self.way is not None
         points = self.way.points
-        self._start_again_after_a_fall(points, here, clock)
+        if self._start_again_after_a_fall(points, here, clock, ways):
+            points = self.way.points
         d = np.linalg.norm(points[self.index : self.index + 60, :3] - here, axis=1)
         # Never run past a place where the person pressed use before it is done here too
         uses = np.flatnonzero(points[self.index : self.index + 60, 5].astype(int) & USE)
@@ -243,14 +261,24 @@ class Follower:
                 best = (int(near[0]), k)
         return best
 
-    def _start_again_after_a_fall(self, points: np.ndarray, here: np.ndarray, clock: float) -> None:
-        """Off a ladder, for example. Then the next point hangs in the air, and an earlier one is right here."""
+    def _start_again_after_a_fall(self, points: np.ndarray, here: np.ndarray, clock: float, ways: list[Way]) -> bool:
+        """Then the next point hangs in the air. Go on from an earlier one, or on a way that the person took down here."""
         before = np.linalg.norm(points[max(0, self.index - 40) : self.index + 1, :3] - here, axis=1)
         back = len(before) - 1 - int(before.argmin())
-        if back < 2 or before.min() > 56.0 or before[-1] < 72.0:
+        off_the_ladder = back >= 2 and before.min() <= 56.0 and before[-1] >= 72.0
+        if not off_the_ladder and points[self.index, 2] - here[2] < 72.0:
             self._on_course = clock
         elif clock - self._on_course > FELL_S:
-            self.index, self._on_course = self.index - back, clock
+            self._on_course = clock
+            if off_the_ladder:
+                self.index -= back
+                return False
+            near = [np.linalg.norm((w.points[:-2, :3] - here) * (1.0, 1.0, 5.0), axis=1) for w in ways]
+            best = min(range(len(ways)), key=lambda k: float(near[k].min()))
+            if near[best].min() < 400.0:
+                self.way, self.index, self._since = ways[best], int(near[best].argmin()), clock
+                return True
+        return False
 
     def _arrived(self) -> None:
         self._done.add(id(self.way))

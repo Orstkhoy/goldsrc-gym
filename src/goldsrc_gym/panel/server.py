@@ -357,8 +357,8 @@ class _Handler(BaseHTTPRequestHandler):
         match parts:
             case ["api", "aerzu", "wake"]:
                 return self.server.bed.wake_up()
-            case ["api", "aerzu", "teach"] if self.server.classroom is not None:
-                return self.server.classroom.begin()
+            case ["api", "aerzu", "teach" | "teach-again" as what] if self.server.classroom is not None:
+                return self.server.classroom.begin(again=what == "teach-again")
             case ["api", "aerzu", "sleep"]:
                 return self.server.bed.good_night()
             case ["api", "control", action]:

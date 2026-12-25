@@ -135,6 +135,29 @@ class TestFollowing(Folder):
         self.assertGreater(at(400.0, -60.0, 10.5 + STUCK_S).at[1], 0.0)
         self.assertGreater(at(440.0, -60.0, 11.0 + STUCK_S).at[0], 460.0)
 
+    def test_a_fall_teaches_the_way_out_but_he_does_not_jump_in(self) -> None:
+        def go(*corners: tuple[float, float, float]) -> np.ndarray:
+            legs = [np.linspace(a, b, max(2, int(np.linalg.norm(np.subtract(b, a)) / 4))) for a, b in zip(corners, corners[1:])]
+            return np.concatenate(legs)
+
+        # To the gap, down into it, along its floor, up again to where they fell, and over it with a jump
+        way = go((0, 0, 200), (400, 0, 200), (440, 0, 40), (440, 300, 40), (400, 300, 200), (400, 0, 200), (900, 0, 200))
+        m = np.zeros(len(way), dtype=MOMENT)
+        m["origin"], m["eye"], m["ms"] = way, 28.0, 10
+        self.book.add(ways_of([DemoPart("x", "c1a0", m)], FRIEND))
+        main, out = self.book.on("c1a0")
+        self.assertGreater(main.points[:, 2].min(), 190.0)
+        self.assertLess(out.points[:, 2].min(), 50.0)
+        f = Follower(self.book)
+        f.step("c1a0", np.array([380.0, 0.0, 200.0]), 0.0, everything, pressed_use=False)
+        self.assertIs(f.way, main)
+        for k in range(12):  # he falls in, somewhere else than the person
+            f.step("c1a0", np.array([470.0, 60.0, 40.0]), 0.5 + 0.1 * k, everything, pressed_use=False)
+        self.assertIs(f.way, out)
+        step = f.step("c1a0", np.array([440.0, 280.0, 40.0]), 3.0, everything, pressed_use=False)
+        assert step is not None
+        self.assertGreater(step.at[2], 70.0, "and up again")
+
     def test_it_does_not_run_past_a_button(self) -> None:
         f = self.follow(use_at=100)  # at x = 400, looking to the left
         for k in range(30):
@@ -288,6 +311,10 @@ class TestClassroom(Folder):
         self.assertEqual((homework.new(), homework.new()), (["c1a0", "c1a1"], []))
         self.assertEqual(self.room.book.on("c1a0")[0].who, FRIEND)
         self.assertEqual(self.room.next_map()[0], "c1a0", "both are known, so it starts again")
+        self.assertEqual(state["again"], given["map"].split(".")[0].replace("\\", "/").rsplit("/", 1)[-1])
+        self.game = Game()
+        self.assertTrue(self.room.begin(again=True))
+        self.assertIn(f"{state['again']}.bsp", self.commands[-1][3])
 
     def test_recordings_of_the_original_game_count_too_but_not_old_ones(self) -> None:
         self.room.look()
@@ -315,6 +342,11 @@ class TestClassroom(Folder):
         room = self.classroom(game_bin=None)
         self.assertFalse(room.state()["can_teach"])
         self.assertFalse(room.begin())
+
+    def test_there_is_nothing_to_repeat_before_the_first_lesson(self) -> None:
+        self.assertIsNone(self.room.state()["again"])
+        self.assertFalse(self.room.begin(again=True))
+        self.assertEqual(self.commands, [])
 
     def test_only_known_maps_can_be_started(self) -> None:
         (self.home / "needs.json").write_text('{"needs": [{"map": "c9 +quit"}, 7, {"map": "c1a1", "why": "ladders"}]}', encoding="utf-8")
