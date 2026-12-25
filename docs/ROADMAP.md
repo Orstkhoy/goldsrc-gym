@@ -7,7 +7,7 @@
 - **C/Python Shared-Memory Lockstep:** `protocol/qa_shm_abi.h` and `src/goldsrc_gym/protocol/shm_layout.py` verified byte-for-byte (`python3 tools/check_shm_abi.py`).
 - **Modular File Cap (`<= 900` Lines):** Every `.py` and `.h` file stays `<= 900` lines.
 - **Zero Proprietary Assets or Media:** Zero Valve/mod binaries, maps, saves, demos, screenshots, or playthrough `.mp4`s in Git.
-- **Green Multi-OS CI:** Linux, Windows, and macOS test suites + native C `offsetof` verification must pass on every PR.
+- **Green Multi-OS CI:** Linux and Windows test suites + native C `offsetof` verification must pass on every PR. macOS is paused until `goldsrc-reborn` `v1.0.0`, as in the engine.
 
 ---
 

@@ -22,6 +22,7 @@ import numpy as np
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
 from goldsrc_gym.panel.inbox import BugInbox
+from goldsrc_gym.panel.issues import IssueError
 from goldsrc_gym.protocol.shm_named import NamedSharedMemorySlot
 
 PAGE = pathlib.Path(__file__).with_name("panel.html")
@@ -239,6 +240,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(200, self.server.watcher.plan(self.path.removeprefix("/api/plan/")))
         elif self.path == "/api/maps":
             self._json(200, self.server.watcher.maps())
+        elif self.path.startswith("/api/issue-preview/") and self.server.inbox is not None:
+            preview = self.server.inbox.preview_issue(self.path.removeprefix("/api/issue-preview/"))
+            self._json(200 if preview else 404, preview or {"error": "not found"})
         elif self.path == "/api/bugs" and self.server.inbox is not None:
             self._json(200, self.server.inbox.listing())
         else:
@@ -249,7 +253,14 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._trusted() or self.headers.get("X-GoldSrc-Panel") != "1":
             self._json(403, {"error": "refused"})
             return
-        ok = self._act(self.path.split("/")[1:])
+        parts = self.path.split("/")[1:]
+        if len(parts) == 4 and parts[:2] == ["api", "bugs"] and parts[3] == "issue" and self.server.inbox is not None:
+            try:
+                self._json(200, {"ok": True, "url": self.server.inbox.create_issue(parts[2])})
+            except IssueError as exc:
+                self._json(409, {"ok": False, "error": str(exc)})
+            return
+        ok = self._act(parts)
         self._json(200 if ok else 409, {"ok": ok})
 
     def _act(self, parts: list[str]) -> bool:

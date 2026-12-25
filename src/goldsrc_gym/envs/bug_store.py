@@ -50,6 +50,7 @@ class BugReport:
     found: float = field(default_factory=time.time)
     seen: int = 1
     verdict: str | None = None
+    issue_url: str | None = None
 
     @property
     def id(self) -> str:
@@ -83,14 +84,19 @@ class BugReport:
     def markdown(self) -> str:
         """Issue draft. Contains no local paths."""
         x, y, z = self.at
+        direct = (
+            "- **Not checked:** the map was started directly. A player who arrives from the previous map may not be affected\n"
+            if self.start_map == self.map
+            else ""
+        )
         return (
             f"## {self.title} on `{self.map}`\n\n"
             f"- **Where:** `{self.map}.bsp` (`setpos {x:.0f} {y:.0f} {z:.0f}`)\n"
             f"- **How bad:** {self.severity}. {self.escape}\n"
             f"- **Proof:** happened in {self.replays} replays from a fresh start of `{self.start_map}`\n"
-            f"- **How to repeat:** {self.how}\n"
+            f"- **How to repeat:** {self.how}\n{direct}"
             f"- **Engine build:** `{self.engine_build}`\n\n"
-            f"Found by a goldsrc-gym debug bot. Watch it with "
+            f"Found by a goldsrc-gym debug bot. To watch it, save the recording and run "
             f"`goldsrc_reborn --base=<Half-Life folder> --replay={self.id}.replay`.\n"
         )
 
@@ -183,6 +189,12 @@ class BugStore:
         report.verdict = verdict
         self._save(report)
         return True
+
+    def link_issue(self, bug_id: str, url: str) -> None:
+        report = self.get(bug_id)
+        if report is not None:
+            report.issue_url = url
+            self._save(report)
 
     def trust(self) -> tuple[int, int]:
         """`(real, judged)` over everything a person has judged."""

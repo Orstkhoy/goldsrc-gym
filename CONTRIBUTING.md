@@ -32,4 +32,4 @@ goldsrc-gym bench --workers 8 --steps 2000
 
 - Branch off `main` (`feat/<topic>`, `fix/<topic>`, `docs/<topic>`).
 - Keep each PR focused on a single subsystem and include deterministic regression tests under `tests/`.
-- Ensure `python3 tools/preflight.py` passes locally and all GitHub Actions matrix jobs (**Preflight & C-ABI**, **Linux**, **Windows**, **macOS**) are green before Squash & Merge.
+- Ensure `python3 tools/preflight.py` passes locally and all GitHub Actions matrix jobs (**Preflight & C-ABI**, **Linux**, **Windows**) are green before Squash & Merge.
