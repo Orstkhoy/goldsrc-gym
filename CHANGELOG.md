@@ -14,6 +14,7 @@ Planned as `v0.1.2`.
 - `goldsrc-gym check-bugs` replays all stored bugs on another engine build. ([#9])
 - The bots notice when a moving platform makes the player slide, or when a jump on it throws the player off. This needs a `gsr_qa_worker` that measures slides. ([#17])
 - The bots notice crates that cannot be moved, broken things that are still there, unbreakable glass that breaks, and breakable things that do not break. This needs a `gsr_qa_worker` that measures it. ([#18])
+- `goldsrc-gym compare` repeats what a person did in the original game and shows which kinds of movement the engine gets wrong. It needs a recording and a `gsr_qa_worker` that can place the player. ([#20])
 - `goldsrc-gym exam` puts ten old engine bugs back into a private engine copy and counts how many the bots find again. The first score is 0 of 10. ([#12])
 
 **Learning**
@@ -107,3 +108,4 @@ The first version.
 [#17]: https://github.com/Orstkhoy/goldsrc-gym/pull/17
 [#18]: https://github.com/Orstkhoy/goldsrc-gym/pull/18
 [#19]: https://github.com/Orstkhoy/goldsrc-gym/pull/19
+[#20]: https://github.com/Orstkhoy/goldsrc-gym/pull/20

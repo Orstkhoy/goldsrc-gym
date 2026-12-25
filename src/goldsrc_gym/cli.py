@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import webbrowser
 import numpy as np
 
-from goldsrc_gym.agents import mail, replies
+from goldsrc_gym.agents import compare_original, mail, replies
 from goldsrc_gym.agents.bug_hunt import HuntResult, hunt, single_player_maps
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
 from goldsrc_gym.agents.exam import run_exam
@@ -27,7 +27,7 @@ from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_pl
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
 from goldsrc_gym.envs.atlas import Atlas
-from goldsrc_gym.envs.bug_lab import REPLAYS, times_it_happens
+from goldsrc_gym.envs.bug_lab import REPLAYS, engine_build_id, times_it_happens
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
 from goldsrc_gym.envs.exam_engine import build_exam_engine
@@ -423,6 +423,28 @@ def _cmd_check_bugs(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _cmd_compare(args: argparse.Namespace) -> int:
+    """Repeat what a person did in the original game, and tell where the engine moves the player differently."""
+    demos = compare_original.find_demos([pathlib.Path(p) for p in args.demos])
+    if not demos:
+        print("[ERROR] No .dem files found there", file=sys.stderr)
+        return 1
+    engine = pathlib.Path(args.engine_bin)
+    try:
+        result = compare_original.compare(
+            demos, EngineWorkerConfig(engine_binary=engine, game_dir=pathlib.Path(args.game_dir)),
+            workers=args.workers, say=lambda text: print(text, flush=True),
+        )
+    except (RuntimeError, ValueError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    text = compare_original.report(result, engine_build=engine_build_id(engine))
+    out = compare_original.save(result, text, pathlib.Path(args.out) if args.out else compare_original.default_folder())
+    print(text)
+    print(f"[COMPARE] Saved: {out}")
+    return 0
+
+
 def _mail_phone_link(link: str) -> None:
     """Mail the link to the user's own address, because nobody wants to type a key on a phone."""
     settings, password = mail.load_settings(), mail.load_password()
@@ -636,6 +658,13 @@ def main(argv: list[str] | None = None) -> int:
     p_hunt.add_argument("--no-learn", action="store_true", help="Hunt without the bot that learns from every hunt")
     p_hunt.add_argument("--seed", type=int, default=0)
 
+    p_comp = sub.add_parser("compare", help="Compare the movement with recordings of the original game")
+    p_comp.add_argument("demos", nargs="+", help="Demo files of the original game, or folders with them")
+    p_comp.add_argument("--engine-bin", required=True, help="Path to gsr_qa_worker")
+    p_comp.add_argument("--game-dir", required=True, help="Your Half-Life folder")
+    p_comp.add_argument("--workers", type=int, default=8)
+    p_comp.add_argument("--out", default=None, help="Folder for the report (default: the local cache folder)")
+
     p_exam = sub.add_parser("exam", help="Put fixed bugs back into a private engine build and score the debug bots")
     p_exam.add_argument("--engine-src", required=True, help="Your goldsrc-reborn folder. It is only read")
     p_exam.add_argument("--game-dir", required=True, help="Your Half-Life folder")
@@ -698,6 +727,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_hunt(args)
     if args.command == "mail":
         return _cmd_mail(args.action, args.address)
+    if args.command == "compare":
+        return _cmd_compare(args)
     if args.command == "check-bugs":
         return _cmd_check_bugs(args)
     if args.command == "train-priors":

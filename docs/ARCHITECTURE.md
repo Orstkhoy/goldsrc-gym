@@ -29,9 +29,9 @@ The code in `src/goldsrc_gym/` is split into nine layers. A layer may only impor
 | `protocol` | [Shared memory and control messages](PROTOCOL.md) | `types` |
 | `procedural_gyms` | [Practice rooms](PRACTICE_ROOMS.md) and artificial faults | `types`, `protocol` |
 | `oracle` | Bug rules, taint, shortening of recordings, report files | `types`, `protocol` |
-| `envs` | Environments, worker pool, bug lab, bug inbox, old bugs of the exam | `types`, `protocol`, `procedural_gyms`, `oracle` |
+| `envs` | Environments, worker pool, bug lab, bug inbox, old bugs of the exam, recordings of the original game | `types`, `protocol`, `procedural_gyms`, `oracle` |
 | `video_priors` | [Video priors](VIDEO_PRIORS.md) | `types` |
-| `agents` | Bots, training, hunts, exam, mail | `types`, `envs`, `oracle`, `video_priors` |
+| `agents` | Bots, training, hunts, exam, comparison with the original game, mail | `types`, `envs`, `oracle`, `video_priors` |
 | `panel` | [Control panel](CONTROL_PANEL.md) | `types`, `protocol`, `envs` |
 | `cli` | The `goldsrc-gym` command | all of the above |
 
