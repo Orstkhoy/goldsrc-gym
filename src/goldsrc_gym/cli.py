@@ -26,7 +26,9 @@ from goldsrc_gym.agents.exam import run_exam
 from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_player
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
+from goldsrc_gym.envs.aerzu_file import live_file
 from goldsrc_gym.envs.atlas import Atlas
+from goldsrc_gym.envs.classroom import Classroom
 from goldsrc_gym.envs.bug_lab import REPLAYS, engine_build_id, times_it_happens
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
@@ -532,8 +534,12 @@ def _cmd_panel(args: argparse.Namespace) -> int:
         game_dir=pathlib.Path(game_dir) if game_dir else None,
         issues=IssueTracker(issue_repo) if issue_repo else None,
     )
+    classroom, school_is_over = None, threading.Event()
+    if game_dir:
+        base, mod = split_game_dir(pathlib.Path(game_dir))
+        classroom = Classroom(live_file().parent, base, mod, single_player_maps(pathlib.Path(game_dir)))
     try:
-        server = PanelServer(watcher, port, inbox=inbox)
+        server = PanelServer(watcher, port, inbox=inbox, classroom=classroom)
     except OSError as exc:
         print(f"[ERROR] Port {port} cannot be used ({exc}). Try another one with --port.", file=sys.stderr)
         return 1
@@ -543,13 +549,15 @@ def _cmd_panel(args: argparse.Namespace) -> int:
         try:
             if host is None:
                 raise OSError("this computer is not in a home network")
-            phones = PanelServer(watcher, server.server_port, inbox=inbox, host=host, key=load_key(new=args.new_key))
+            phones = PanelServer(watcher, server.server_port, inbox=inbox, classroom=classroom, host=host, key=load_key(new=args.new_key))
         except OSError as exc:
             print(f"[ERROR] Phones cannot be served: {exc}", file=sys.stderr)
             server.server_close()
             return 1
         threading.Thread(target=phones.serve_forever, name="gsr-phones", daemon=True).start()
     watcher.start()
+    if classroom is not None:
+        threading.Thread(target=classroom.keep_looking, args=(school_is_over,), name="gsr-classroom", daemon=True).start()
     print(f"[PANEL] {server.url} (Ctrl+C to close, training goes on)", flush=True)
     if phones is not None:
         if args.mail_link:
@@ -568,6 +576,7 @@ def _cmd_panel(args: argparse.Namespace) -> int:
         if phones is not None:
             phones.shutdown()
             phones.server_close()
+        school_is_over.set()
         server.server_close()
         watcher.close()
     return 0

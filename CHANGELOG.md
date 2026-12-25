@@ -28,6 +28,7 @@ Planned as `v0.1.2`.
 
 - `goldsrc-gym panel` shows what every engine sees and does, a floor plan, the learning progress and the bugs that were found. It can pause or stop a run. ([#8], [#9])
 - The panel has a tab that shows what Ärzu sees, thinks and wants. You can also talk to him there. ([#21])
+- **Teach him** in the panel opens the original Half-Life and lets it record. Ärzu remembers the way you went and tries it at once. ([#21])
 - Bugs that a person confirmed can be posted as a GitHub issue after a preview. ([#10])
 - `goldsrc-gym panel --phone` opens the panel for phones in the home network that have a secret key. ([#14])
 - `goldsrc-gym mail` sends a mail for every new bug and a summary when a hunt ends. ([#9], [#13])

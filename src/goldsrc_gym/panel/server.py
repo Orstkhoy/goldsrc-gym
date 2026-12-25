@@ -23,6 +23,7 @@ import numpy as np
 
 from goldsrc_gym.envs.aerzu_file import MAX_WORDS, Bed
 from goldsrc_gym.envs.atlas import Atlas
+from goldsrc_gym.envs.classroom import Classroom
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
 from goldsrc_gym.panel.inbox import BugInbox
 from goldsrc_gym.panel.issues import IssueError
@@ -208,6 +209,7 @@ class PanelServer(ThreadingHTTPServer):
         port: int = 8765,
         *,
         inbox: BugInbox | None = None,
+        classroom: Classroom | None = None,
         host: str = "127.0.0.1",
         key: str | None = None,
     ) -> None:
@@ -219,6 +221,7 @@ class PanelServer(ThreadingHTTPServer):
         self.inbox = inbox
         self.key = key
         self.bed = Bed()
+        self.classroom = classroom
         super().__init__((host, port), _Handler)
 
     def server_bind(self) -> None:
@@ -300,7 +303,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif not self._may_enter():
             self._json(401, {"error": "open the link again"})
         elif self.path == "/api/aerzu":
-            self._json(200, {**self.server.bed.state(), "phone": self.server.key is not None})
+            lesson = self.server.classroom.state() if self.server.classroom is not None else None
+            self._json(200, {**self.server.bed.state(), "lesson": lesson, "phone": self.server.key is not None})
         elif self.path == "/api/state":
             self._json(200, {**self.server.watcher.state(), "phone": self.server.key is not None})
         elif self.path.startswith("/api/plan/"):
@@ -353,6 +357,8 @@ class _Handler(BaseHTTPRequestHandler):
         match parts:
             case ["api", "aerzu", "wake"]:
                 return self.server.bed.wake_up()
+            case ["api", "aerzu", "teach"] if self.server.classroom is not None:
+                return self.server.classroom.begin()
             case ["api", "aerzu", "sleep"]:
                 return self.server.bed.good_night()
             case ["api", "control", action]:

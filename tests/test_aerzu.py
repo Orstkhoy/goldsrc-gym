@@ -270,7 +270,7 @@ class TestPanelTab(Folder):
 
     def test_it_shows_him_only_while_he_is_awake(self) -> None:
         ask = self.serve()
-        self.assertEqual(ask("GET", "/api/aerzu")[1], {"active": False, "waking": False, "can_wake": False, "phone": False})
+        self.assertEqual(ask("GET", "/api/aerzu")[1], {"active": False, "waking": False, "can_wake": False, "lesson": None, "phone": False})
         write_state(self.bed.live, {"status": "awake", "map": "c1a0"})
         state = ask("GET", "/api/aerzu")[1]
         self.assertEqual((state["active"], state["map"]), (True, "c1a0"))

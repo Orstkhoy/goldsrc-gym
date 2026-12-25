@@ -72,7 +72,8 @@ select { font: inherit; color: var(--text); background: var(--surface); border: 
 .chip { background: var(--sunken); border-radius: 6px; padding: 1px 8px; font: 12px/1.6 ui-monospace, monospace; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; justify-content: end; }
 body[data-page=aerzu] header > :not(h1):not(.grow) { display: none; } /* these belong to the bots */
-.actions .main, #a-wake, #a-send { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+#a-lesson { margin: 0 0 4px; font-weight: 600; } #a-task { margin: 0 0 10px; }
+.actions .main, #a-wake, #a-send, #a-teach { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 .meter { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--sunken); vertical-align: middle; margin: 0 8px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); }
 pre { white-space: pre-wrap; background: var(--sunken); padding: 10px; border-radius: 8px; margin: 6px 0 0; font: 12px/1.5 ui-monospace, monospace; }
 dialog { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 64px); } dialog::backdrop { background: rgb(0 0 0 / .55); }
@@ -149,6 +150,11 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
   </div>
   <div class="page" id="page-aerzu" role="tabpanel" hidden>
     <section class="panel" id="a-asleep"><h2 id="a-bed">&Auml;rzu is asleep</h2><p class="muted" id="a-how"></p><button class="main" id="a-wake" hidden>Wake him up</button></section>
+    <section class="panel" id="a-school" hidden>
+      <div class="head"><h2>Teach him</h2><span class="muted" id="a-lesson-state"></span></div>
+      <p id="a-lesson"></p><p class="muted" id="a-task"></p>
+      <button class="main" id="a-teach">Start a lesson</button>
+    </section>
     <div class="page" id="a-awake" hidden>
       <section class="wide">
         <div class="panel">

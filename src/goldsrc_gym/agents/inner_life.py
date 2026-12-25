@@ -14,12 +14,14 @@ import numpy as np
 
 from goldsrc_gym.envs.campaign_env import CELL_UNITS
 from goldsrc_gym.envs.map_things import Thing
-from goldsrc_gym.envs.senses import REACH_UNITS, Option, Senses, is_usable, wrap
+from goldsrc_gym.envs.senses import REACH_UNITS, Option, Senses, eyes, reaches, wrap
+from goldsrc_gym.envs.ways import DUCK, FRIEND, JUMP, USE, Follower, WayBook
 from goldsrc_gym.types import Observation
 
 DECISION_S = 0.08
 PATIENCE_S = 14.0  # then a wish that was not reached is given up
 STICK_S = 4.0  # he does not change his mind before that, or he would only turn around in circles
+FOLLOW_S = 20.0  # and on a way that somebody has shown him, he is not distracted by every door
 WAY_S = 2.5  # a way is only a direction, so it is soon done
 
 Places = Mapping[tuple[str, int, int, int], int]
@@ -34,8 +36,11 @@ class Wish:
 class InnerLife:
     """One for every player."""
 
-    def __init__(self, things: Callable[[str], list[Thing]], *, tell: Callable[[str], None] = lambda _text: None) -> None:
+    def __init__(
+        self, things: Callable[[str], list[Thing]], *, book: WayBook | None = None, tell: Callable[[str], None] = lambda _text: None
+    ) -> None:
         self.senses = Senses(things)
+        self.follower = Follower(book) if book is not None else None
         self.tell = tell
         self.wish: Wish | None = None
         self.clock = 0.0
@@ -51,13 +56,40 @@ class InnerLife:
         self.wish, self.places, self._last_new = None, 0, self.clock
         self.senses.new_life()
         self.senses.events.clear()
+        self.senses.stem = ""  # everything is looked up again, and it is no walk from one map to the next
+        self._forget_way()
         self.event(f"I woke up on {stem}.")
 
     def died(self) -> None:
         self.counts["deaths"] += 1
         self.wish, self.places, self._last_new = None, 0, self.clock
         self.senses.new_life()
+        self._forget_way()
         self.event("I died and started again.")
+
+    def _forget_way(self) -> None:
+        if self.follower is not None:
+            self.follower.forget()
+
+    def _shown_way(self, obs: Observation, stem: str, *, pressed_use: bool) -> Option | None:
+        """The next step on a way that a person has shown, as something he can want."""
+        if self.follower is None:
+            return None
+        eye, yaw, pitch, depth = eyes(obs)
+        step = self.follower.step(
+            stem, obs.origin_g.astype(float), self.clock, lambda p: reaches(p, eye, yaw, pitch, depth)[0], pressed_use=pressed_use
+        )
+        if step is None:
+            return None
+        d = np.array(step.at) - eye
+        angle = wrap(math.degrees(math.atan2(d[1], d[0])) - yaw)
+        up = math.degrees(math.atan2(d[2], max(math.hypot(d[0], d[1]), 1.0))) + pitch
+        who = "My friend" if step.who == FRIEND else "Somebody"
+        did = " and pressed use" if step.keys & USE else " and jumped" if step.keys & JUMP else " and ducked" if step.keys & DUCK else ""
+        return Option(
+            "friends_way" if step.who == FRIEND else "known_way", "shown", step.at, angle, up, float(np.linalg.norm(d)), True, f"{who} went here{did}.",
+            usable=bool(step.keys & USE), jump=bool(step.keys & JUMP), duck=bool(step.keys & DUCK),
+        )  # fmt: skip
 
     def notice(self, obs: Observation, stem: str, visited: Places, *, pressed_use: bool) -> None:
         """Call it once before every decision."""
@@ -73,6 +105,9 @@ class InnerLife:
             return any((stem, a, b, c + dz) in visited for dz in (-1, 0, 1))
 
         self.senses.look(obs, stem, been)
+        shown = self._shown_way(obs, stem, pressed_use=pressed_use)
+        if shown is not None:
+            self.senses.options.insert(0, shown)
         if self.wish is not None:
             self._follow(self.wish, obs, pressed_use)
 
@@ -88,10 +123,15 @@ class InnerLife:
         now = next((o for o in self.senses.options if o.id == name), None)
         if now is None:
             self.wish = None
+            if wish.option.word == "shown" and self.follower is not None:
+                whose = "my friend's way" if name == "friends_way" else "the known way"
+                self.event(f"I reached the end of {whose}." if self.follower.ended == "the end" else f"I got stuck on {whose}. Something may have to be opened first.")
             return
         wish.option = now
+        if now.word == "shown":  # it always goes a bit further, until it ends
+            return
         near = now.distance < REACH_UNITS
-        if near and is_usable(now.word):
+        if near and now.usable:
             if not pressed_use and waited < PATIENCE_S:
                 return
             if pressed_use:
@@ -115,10 +155,14 @@ class InnerLife:
     def want(self, option_id: str) -> bool:
         """Take a wish from the mind. Returns whether he goes for it. An unknown or empty id changes nothing."""
         option = next((o for o in self.senses.options if o.id == option_id), None)
-        if option is None or (self.wish is not None and (self.wish.option.id == option_id or self.clock - self.wish.since < STICK_S)):
+        if option is None:
             return False
+        if self.wish is not None:
+            patience = FOLLOW_S if self.wish.option.word == "shown" else STICK_S
+            if self.wish.option.id == option_id or self.clock - self.wish.since < patience:
+                return False
         self.wish = Wish(option, self.clock)
-        self.counts["wishes"] += option.word != "way"  # a way is only a direction, nothing to be reached
+        self.counts["wishes"] += option.word not in ("way", "shown")  # a way is only a direction, nothing to be reached
         return True
 
     def situation(self, obs: Observation, *, body: str = "") -> tuple[str, set[str]]:

@@ -28,8 +28,10 @@ from goldsrc_gym.agents.one_brain import OneBrain, moved_by_mind, wish_vector
 from goldsrc_gym.envs.aerzu_file import Bed, live_file, write_state
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.campaign_env import BUTTONS, FORWARD, PITCH_DEG, SIDE, YAW_DEG, CampaignEnv
+from goldsrc_gym.envs.classroom import Homework
 from goldsrc_gym.envs.map_things import Thing
 from goldsrc_gym.envs.senses import METER
+from goldsrc_gym.envs.ways import WayBook
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool
 from goldsrc_gym.types import ButtonMask, Observation
 
@@ -72,9 +74,11 @@ class Life:
         self.stop = threading.Event()
         self.bed = Bed(self.out)
         self._next_look = 0.0
+        self.homework = Homework(self.out.parent)
+        self._try: list[str] = []  # maps that his friend has just shown him
         self.thoughts: deque[dict[str, Any]] = deque(maxlen=THOUGHTS_KEPT)
         self.diary: deque[dict[str, Any]] = deque(maxlen=THOUGHTS_KEPT)
-        self.inner = InnerLife(things, tell=lambda text: self.diary.append({"at": time.time(), "text": text}))
+        self.inner = InnerLife(things, book=WayBook(self.out.parent / "ways"), tell=lambda text: self.diary.append({"at": time.time(), "text": text}))
         self.counts = {"thoughts": 0, "maps": 0, "letters": 0}
         self.talk: deque[dict[str, Any]] = deque(maxlen=20)
         self.last_letter: dict[str, Any] | None = None
@@ -229,9 +233,10 @@ class Life:
             thread.start()
         try:
             while not self.stop.is_set() and time.monotonic() < end:
-                stem = self.rng.choice(self.maps)
+                shown = bool(self._try)
+                stem = self._try.pop(0) if shown else self.rng.choice(self.maps)
                 try:
-                    self._play_map(stem, min(end, time.monotonic() + MAP_S))
+                    self._play_map(stem, min(end, time.monotonic() + MAP_S), eager=shown)
                 except (OSError, RuntimeError, TimeoutError) as exc:
                     self.say(f"[AERZU] {stem} does not work: {str(exc)[:150]}")
                     self.stop.wait(1.0)
@@ -241,7 +246,7 @@ class Life:
                 thread.join(self.mind.timeout_s if self.mind else 0.0)
             self._publish({"status": "asleep"})
 
-    def _play_map(self, stem: str, end: float) -> None:
+    def _play_map(self, stem: str, end: float, *, eager: bool = False) -> None:
         pool = EngineWorkerPool(1, dataclasses.replace(self.config, initial_map=stem), seed=self.rng.randrange(2**31))
         try:
             env = CampaignEnv(pool, episode_steps=10**9, atlas=self.atlas)
@@ -257,6 +262,12 @@ class Life:
                     self._next_look = began + 0.5
                     if self.bed.bell_rings():
                         self.stop.set()
+                    if lesson := self.homework.new():
+                        # He starts where his friend started, and walks on into the next maps from there
+                        self._try = lesson[:1]
+                        with self._lock:
+                            self.inner.event(f"My friend showed me the way on {', '.join(lesson)}. I want to try it at once!")
+                        break
                 shm = pool.workers[0].shm.buffer
                 raw, now_on = shm.read_observation(), shm.read_oracle_telemetry().map_stem
                 if now_on != here:
@@ -267,6 +278,8 @@ class Life:
                     self.trail.append(point)
                 with self._lock:
                     self.inner.notice(raw, here, env.visited(0), pressed_use=bool(BUTTONS[int(choice[0, 4])] & int(ButtonMask.USE)))
+                    if eager:
+                        eager = not self.inner.want("friends_way")
                     seen = tuple(torch.from_numpy(a) for a in (obs.view, obs.memory, obs.body))
                     choice, worth, moved, chances = self._decide(seen)
                     feeling = body_words(chances, worth)

@@ -56,7 +56,18 @@
     if (d.look) out.push(d.look > 0 ? "looks down" : "looks up"); for (const [bit, text] of [[1, "attacks"], [2, "jumps"], [4, "ducks"], [32, "presses use"]]) if (d.buttons & bit) out.push(text); return out.join(", ");
   }
 
+  const clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  function drawLesson(l) {
+    $("a-school").hidden = !l || now.phone; if (!l || now.phone) return;
+    const busy = l.status === "opening" || l.status === "recording", next = l.next; $("a-teach").hidden = busy; $("a-teach").disabled = !l.can_teach;
+    $("a-lesson-state").textContent = {opening: "Half-Life is starting", recording: `Recording, ${clock(l.seconds || 0)}`, learned: "Learned", failed: "That did not work"}[l.status] || "";
+    if (busy) { $("a-lesson").textContent = `Show him ${l.map}. ${l.why || ""}`; $("a-task").textContent = `${l.task} Close the game when you are done, then he learns from it.`; return; }
+    const before = l.status === "learned" ? `${l.words} ${l.steps} steps out of ${clock(l.seconds)} of play. If he is awake, he tries it right now.` : l.status === "failed" ? l.words : "";
+    $("a-lesson").textContent = before || "Play Half-Life, and he learns your way."; $("a-task").textContent = next ? `Next lesson: ${next.map}. ${next.why || ""} The game opens there and records by itself.` : "";
+  }
+
   function draw() {
+    drawLesson(now && now.lesson);
     const awake = now && now.active; $("a-asleep").hidden = !!awake; $("a-awake").hidden = !awake; $("a-sleep").hidden = !awake || now.phone;
     if (!awake) {
       const waking = now && now.waking; $("a-bed").textContent = waking ? "\u00C4rzu is waking up" : "\u00C4rzu is asleep"; $("a-wake").hidden = waking || !now || !now.can_wake || now.phone;
@@ -94,7 +105,7 @@
     let ok = false; try { ok = (await fetch("/api/aerzu/say", {method: "POST", headers: {"X-GoldSrc-Panel": "1"}, body: text})).ok; } catch {}
     if (!ok) { box.value = text; $("a-note").textContent = "He did not hear that. Is he awake?"; }
   };
-  $("a-wake").onclick = () => tell("wake"); $("a-sleep").onclick = () => tell("sleep");
+  $("a-wake").onclick = () => tell("wake"); $("a-sleep").onclick = () => tell("sleep"); $("a-teach").onclick = () => { $("a-teach").disabled = true; tell("teach"); };
   $("to-bots").onclick = () => show("bots"); $("to-aerzu").onclick = () => show("aerzu");
   let start = "bots"; try { start = sessionStorage.getItem("page") || start; } catch {} if (location.hash === "#aerzu") start = "aerzu"; show(start === "aerzu" ? "aerzu" : "bots");
   setInterval(loadPlan, 1500); poll();
