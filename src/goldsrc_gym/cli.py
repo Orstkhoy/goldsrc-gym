@@ -15,6 +15,7 @@ import smtplib
 import sys
 import threading
 import time
+from typing import TYPE_CHECKING
 import webbrowser
 import numpy as np
 
@@ -44,6 +45,9 @@ from goldsrc_gym.protocol.shm_layout import (
 from goldsrc_gym.types import ActionCmd, Observation
 from goldsrc_gym.video_priors.ingest_longplay import default_video_cache_dir, encode_frames_to_cache
 from goldsrc_gym.video_priors.train_priors import TrainedVideoPriors, fit_video_priors_from_transitions
+
+if TYPE_CHECKING:
+    from goldsrc_gym.agents.hunt_learner import HuntLearner
 
 
 def _default_cache_root() -> pathlib.Path:
@@ -290,12 +294,13 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
         policy = _trained_player(args.policy)
         if policy is None:
             return 1
+    learner = None if args.no_learn else _learner(args)
     live = LiveRun([], map=maps[0], kind="hunt", records_maps=True)
     print(f"[HUNT] {len(maps)} maps, {args.workers} engines, {args.minutes:g} minutes. Bugs go to {store.folder}", flush=True)
     try:
         result = hunt(
             config, maps, store, seconds=args.minutes * 60, workers=args.workers, seed=args.seed,
-            policy=policy, live=live, atlas=Atlas(), say=lambda text: print(text, flush=True),
+            policy=policy, learner=learner, live=live, atlas=Atlas(), say=lambda text: print(text, flush=True),
             on_new_bug=lambda bug: _send_mail(lambda settings: mail.bug_mail(settings, bug)),
         )
     finally:
@@ -305,8 +310,28 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
         f"{result.alarms} alarms: {len(result.new_bugs)} new bugs, {result.known_again} known bugs seen again, "
         f"{len(result.discarded)} thrown away, {len(result.failed_maps)} maps failed"
     )
-    _mail_summary(store, result)
+    learned = learner.end_of_hunt(result.places) if learner is not None else ""
+    if learned:
+        print(f"[LEARN] {learned}")
+    _mail_summary(store, result, learned)
     return 0
+
+
+def _learner(args: argparse.Namespace) -> HuntLearner | None:
+    """The bot that learns from every hunt. Without PyTorch, the hunt simply goes on without it."""
+    if not is_torch_available():
+        print('[LEARN] Nobody learns from this hunt, because that needs PyTorch: pip install "goldsrc-gym[rl]"', flush=True)
+        return None
+    from goldsrc_gym.agents.campaign_ppo import load_policy
+    from goldsrc_gym.agents.hunt_learner import HuntLearner
+
+    learner = HuntLearner(seed=args.seed)
+    if learner.problem is not None:
+        print(f"[LEARN] {learner.problem}", flush=True)
+    if learner.rounds == 0 and args.policy:
+        learner.start_from(load_policy(pathlib.Path(args.policy)))
+    print(f"[LEARN] A bot that learned from {learner.rounds} rounds so far plays along: {learner.path}", flush=True)
+    return learner
 
 
 def _send_mail(write: Callable[[mail.MailSettings], EmailMessage]) -> None:
@@ -324,12 +349,12 @@ def _send_mail(write: Callable[[mail.MailSettings], EmailMessage]) -> None:
         )
 
 
-def _mail_summary(store: BugStore, result: HuntResult) -> None:
+def _mail_summary(store: BugStore, result: HuntResult, learned: str = "") -> None:
     bugs = [b for bug_id in dict.fromkeys(result.new_bugs) if (b := store.get(bug_id)) is not None]
     _send_mail(
         lambda settings: mail.summary_mail(
             settings, bugs, maps_played=result.maps_played, hours=result.game_seconds / 3600,
-            known_again=result.known_again, thrown_away=len(result.discarded),
+            known_again=result.known_again, thrown_away=len(result.discarded), learned=learned,
         )
     )
 
@@ -605,7 +630,10 @@ def main(argv: list[str] | None = None) -> int:
     p_hunt.add_argument("--maps", default=None, help="Comma-separated map names (default: all single-player maps)")
     p_hunt.add_argument("--minutes", type=float, default=60.0)
     p_hunt.add_argument("--workers", type=int, default=16)
-    p_hunt.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
+    p_hunt.add_argument(
+        "--policy", default=None, help="Trained policy that plays alongside. The learning bot starts from it in its first hunt"
+    )
+    p_hunt.add_argument("--no-learn", action="store_true", help="Hunt without the bot that learns from every hunt")
     p_hunt.add_argument("--seed", type=int, default=0)
 
     p_exam = sub.add_parser("exam", help="Put fixed bugs back into a private engine build and score the debug bots")

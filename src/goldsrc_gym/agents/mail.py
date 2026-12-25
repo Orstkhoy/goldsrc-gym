@@ -181,7 +181,14 @@ def bug_mail(settings: MailSettings, bug: BugReport) -> EmailMessage:
 
 
 def summary_mail(
-    settings: MailSettings, bugs: Sequence[BugReport], *, maps_played: int, hours: float, known_again: int, thrown_away: int
+    settings: MailSettings,
+    bugs: Sequence[BugReport],
+    *,
+    maps_played: int,
+    hours: float,
+    known_again: int,
+    thrown_away: int,
+    learned: str = "",
 ) -> EmailMessage:
     """Sent when a hunt ends, also if it found nothing. Contains no local paths."""
     bugs = sorted(bugs, key=lambda b: b.level != "blocker")
@@ -190,6 +197,7 @@ def summary_mail(
     lines += [f"- {b.title} on {b.map}" + (" (blocks the game)" if b.level == "blocker" else "") for b in bugs]
     lines += [""] if bugs else []
     lines += [f"Known bugs seen again: {known_again}", f"Alarms thrown away as harmless: {thrown_away}"]
+    lines += ["", f"{learned}."] if learned else []
     if bugs:
         lines += ["", f"Watch and judge the new ones in the control panel on your PC: {PANEL}"]
     return note(settings, f"Debug bots: hunt over, {count}", lines, about=ABOUT_HUNT)

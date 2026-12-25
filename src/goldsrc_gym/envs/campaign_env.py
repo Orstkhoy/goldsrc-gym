@@ -111,12 +111,14 @@ class CampaignEnv:
         # First finding of each kind per place, with every action since the cold start
         self.findings: dict[tuple[str, str, tuple[int, ...]], tuple[BugFinding, list[ActionCmd]]] = {}
         self._players: list[_Player] = []
+        self._earlier: list[set[tuple[str, int, int, int]]] = []  # places from before a death in this episode
         self._steps = 0
 
     def reset(self) -> CampaignObs:
         observations = self.pool.reset()
         self._steps = 0
         self._players = [_Player() for _ in range(self.num_envs)]
+        self._earlier = [set() for _ in range(self.num_envs)]
         stems = [w.shm.buffer.read_oracle_telemetry().map_stem for w in self.pool.workers]
         for player, obs, stem in zip(self._players, observations, stems):
             self._visit(player, obs, stem)
@@ -149,6 +151,7 @@ class CampaignEnv:
             if dones[i]:
                 rewards[i] += self.rewards.death
                 self._finish(player, died=True)
+                self._earlier[i] |= player.visited.keys()
                 self._players[i] = player = _Player()
                 stem = self.pool.workers[i].shm.buffer.read_oracle_telemetry().map_stem
                 self._visit(player, observations[i], stem)
@@ -166,6 +169,10 @@ class CampaignEnv:
     def steps_played(self) -> int:
         """Decisions so far in the current episode."""
         return self._steps
+
+    def places_per_engine(self) -> list[int]:
+        """How many different places each engine's player has seen in the current episode, over all its lives."""
+        return [len(before | player.visited.keys()) for before, player in zip(self._earlier, self._players)]
 
     @staticmethod
     def _draw(atlas: Atlas, stem: str, obs: Observation) -> None:
