@@ -24,7 +24,13 @@ TITLES = {
     "L1_HULL_ALL_SOLID": "Player gets stuck inside solid geometry",
     "L1_ENGINE_WORKER_CRASH": "Engine crashes or freezes",
     "L1_NAN_OR_INF": "Player state contains invalid numbers",
+    "L1_PLATFORM_SLIP": "Player slides on a moving platform",
+    "L1_PLATFORM_SLIP_JUMP_KEY": "Player slides on a moving platform while the jump key is held",
+    "L1_PLATFORM_JUMP": "Jumping on a moving platform throws the player off",
 }
+# How far apart two alarms on a moving platform may be and still have the same cause. The jump rules can fire wherever
+# the platform is at that moment. A slide without the jump key belongs to a place on the route, such as a barrier.
+ON_PLATFORMS = {"L1_PLATFORM_SLIP": 512.0, "L1_PLATFORM_SLIP_JUMP_KEY": math.inf, "L1_PLATFORM_JUMP": math.inf}
 
 
 def default_bugs_dir() -> pathlib.Path:
@@ -79,7 +85,11 @@ class BugReport:
         return f"{start}, then {self.seconds:.1f} seconds of play in which {self.needed_actions} inputs matter"
 
     def same_bug(self, rule: str, map_stem: str, at: tuple[float, float, float]) -> bool:
-        return self.rule == rule and self.map == map_stem and math.dist(self.at, at) <= SAME_PLACE_UNITS
+        return (
+            self.rule == rule
+            and self.map == map_stem
+            and math.dist(self.at, at) <= ON_PLATFORMS.get(rule, SAME_PLACE_UNITS)
+        )
 
     def markdown(self) -> str:
         """Issue draft. Contains no local paths."""

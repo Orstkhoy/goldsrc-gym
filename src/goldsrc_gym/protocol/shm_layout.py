@@ -97,7 +97,8 @@ class QaShmSlot(ctypes.LittleEndianStructure):
         ("map_crc32", ctypes.c_uint32),
         ("interaction_count", ctypes.c_uint32),
         ("items_taken_count", ctypes.c_uint32),
-        ("reserved_oracle", ctypes.c_uint32 * 8),
+        ("platform_jump_loss_ups", ctypes.c_float),
+        ("reserved_oracle", ctypes.c_uint32 * 7),
         # 5. Cache-Aligned Sensory Tensors [320 .. 67135]
         ("ray_depth_q16", (ctypes.c_uint16 * RAY_W) * RAY_H),
         ("ray_mat_entity", (ctypes.c_uint8 * RAY_W) * RAY_H),
@@ -197,6 +198,7 @@ class SharedMemorySlotBuffer:
             premature_culled_corpses=int(self.slot.premature_culled_corpses),
             interaction_count=int(self.slot.interaction_count),
             items_taken_count=int(self.slot.items_taken_count),
+            platform_jump_loss_ups=float(self.slot.platform_jump_loss_ups),
         )
 
     def close(self) -> None:

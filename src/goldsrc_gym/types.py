@@ -144,6 +144,7 @@ class OracleTelemetry:
     premature_culled_corpses: int = 0
     interaction_count: int = 0
     items_taken_count: int = 0
+    platform_jump_loss_ups: float = 0.0
 
 
 @dataclass(slots=True)
