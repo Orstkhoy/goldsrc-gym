@@ -13,7 +13,7 @@ from goldsrc_gym.envs import classroom
 from goldsrc_gym.envs.classroom import Classroom, Homework
 from goldsrc_gym.envs.demo_file import MOMENT, DemoPart
 from goldsrc_gym.envs.play_file import read_play
-from goldsrc_gym.envs.ways import DUCK, FRIEND, JUMP, SOMEBODY, STUCK_S, USE, Follower, Way, WayBook, ways_of
+from goldsrc_gym.envs.ways import CLIMB, DUCK, FRIEND, JUMP, SOMEBODY, STUCK_S, USE, Follower, Step, Way, WayBook, ways_of
 from goldsrc_gym.types import ButtonMask
 from test_aerzu import look
 from test_compare_original import recording
@@ -81,6 +81,26 @@ class TestFollowing(Folder):
         self.assertGreater(x, 1000.0)
         self.assertGreater(min(seen[:-5]), 0.0, "always forwards")
 
+    def test_he_jumps_where_the_person_jumped_and_not_before(self) -> None:
+        part = walk()
+        part.moments["buttons"][100:103] = int(ButtonMask.JUMP)  # at x = 400
+        self.book.add(ways_of([part], FRIEND))
+        f, jumps = Follower(self.book), []
+        for k in range(40):
+            step = f.step("c1a0", np.array([20.0 * k, 0.0, 0.0]), k * DECISION_S, everything, pressed_use=False)
+            assert step is not None
+            if step.keys & JUMP:
+                jumps.append(20.0 * k)
+        self.assertGreaterEqual(min(jumps), 350.0)
+        self.assertLessEqual(max(jumps), 450.0)
+
+    def test_the_last_step_of_a_long_leap_ends_the_way(self) -> None:
+        f = self.follow()
+        for k, x in enumerate((0.0, 1100.0, 1196.0)):
+            f.step("c1a0", np.array([x, 0.0, 0.0]), float(k), everything, pressed_use=False)
+            f.index = max(f.index, len(self.book.on("c1a0")[0].points) - 4) if k == 1 else f.index
+        self.assertEqual(f.ended, "the end")
+
     def test_it_does_not_run_past_a_button(self) -> None:
         f = self.follow(use_at=100)  # at x = 400, looking to the left
         for k in range(30):
@@ -92,6 +112,37 @@ class TestFollowing(Folder):
         assert after is not None
         self.assertFalse(after.keys & USE)
         self.assertGreater(after.at[0], 430.0)
+
+    def test_on_a_ladder_it_faces_the_way_the_person_faced(self) -> None:
+        m = np.zeros(300, dtype=MOMENT)
+        m["origin"][:100, 0] = np.linspace(0.0, 200.0, 100)
+        m["origin"][100:200] = np.stack([np.full(100, 200.0), np.zeros(100), np.linspace(0.0, 256.0, 100)], axis=1)
+        m["origin"][200:] = np.stack([np.linspace(200.0, 400.0, 100), np.zeros(100), np.full(100, 256.0)], axis=1)
+        m["eye"], m["pitch"], m["ms"] = 28.0, -40.0, 10
+        self.book.add(ways_of([DemoPart("x", "c1a0", m)], FRIEND))
+        ladder = [((216.0, -16.0, -36.0), (220.0, 16.0, 240.0))]
+        f = Follower(self.book)
+
+        def at(x: float, y: float, z: float, clock: float, ladders: list = ladder) -> Step:  # type: ignore[type-arg]
+            step = f.step("c1a0", np.array([x, y, z]), clock, everything, pressed_use=False, ladders=ladders)
+            assert step is not None
+            return step
+
+        below = at(120.0, 0.0, 0.0, 0.0)
+        self.assertFalse(below.keys & CLIMB)
+        self.assertLess(below.at[2], 80.0, "to the foot of the ladder first, not to the top")
+        for k, z in enumerate((20.0, 90.0, 160.0)):
+            step = at(200.0, 6.0, z, 1.0 + k)
+            self.assertTrue(step.keys & CLIMB)
+            self.assertGreater(step.at[0], 230.0, "into the ladder")
+            self.assertGreater(step.at[2], z + 50.0, "and up")
+        for k in range(4):
+            step = at(200.0, 40.0, 0.0, 4.0 + 0.3 * k)  # he fell off
+        self.assertLess(step.at[2], 80.0, "back to the foot of the ladder")
+        self.assertTrue(at(200.0, 0.0, 0.0, 5.5).keys & CLIMB)
+        at(200.0, 0.0, 80.0, 6.0)
+        self.assertFalse(at(200.0, 0.0, 170.0, 6.5, []).keys & CLIMB, "a lift is no ladder")
+        self.assertFalse(at(260.0, 0.0, 256.0, 7.0).keys & CLIMB)
 
     def test_it_gives_up_when_nothing_moves_and_when_he_is_far_away(self) -> None:
         f = self.follow()

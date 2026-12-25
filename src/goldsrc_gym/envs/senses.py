@@ -59,6 +59,8 @@ class Option:
     usable: bool = False  # pressing use here does something
     jump: bool = False  # somebody jumped or ducked here
     duck: bool = False
+    climb: bool = False  # and here they climbed, where a jump lets go of the ladder
+    exact: bool = False  # the way there matters, not only the place
 
     @property
     def where(self) -> str:

@@ -15,7 +15,7 @@ import numpy as np
 from goldsrc_gym.envs.campaign_env import CELL_UNITS
 from goldsrc_gym.envs.map_things import Thing
 from goldsrc_gym.envs.senses import REACH_UNITS, Option, Senses, eyes, reaches, wrap
-from goldsrc_gym.envs.ways import DUCK, FRIEND, JUMP, USE, Follower, WayBook
+from goldsrc_gym.envs.ways import CLIMB, DUCK, FRIEND, JUMP, USE, Follower, WayBook
 from goldsrc_gym.types import Observation
 
 DECISION_S = 0.08
@@ -77,18 +77,20 @@ class InnerLife:
             return None
         eye, yaw, pitch, depth = eyes(obs)
         step = self.follower.step(
-            stem, obs.origin_g.astype(float), self.clock, lambda p: reaches(p, eye, yaw, pitch, depth)[0], pressed_use=pressed_use
-        )
+            stem, obs.origin_g.astype(float), self.clock, lambda p: reaches(p, eye, yaw, pitch, depth)[0], pressed_use=pressed_use,
+            ladders=[(t.mins, t.maxs) for t in self.senses.things if t.word == "ladder"],
+        )  # fmt: skip
         if step is None:
             return None
         d = np.array(step.at) - eye
         angle = wrap(math.degrees(math.atan2(d[1], d[0])) - yaw)
         up = math.degrees(math.atan2(d[2], max(math.hypot(d[0], d[1]), 1.0))) + pitch
         who = "My friend" if step.who == FRIEND else "Somebody"
+        went = "climbed" if step.keys & CLIMB else "went"
         did = " and pressed use" if step.keys & USE else " and jumped" if step.keys & JUMP else " and ducked" if step.keys & DUCK else ""
         return Option(
-            "friends_way" if step.who == FRIEND else "known_way", "shown", step.at, angle, up, float(np.linalg.norm(d)), True, f"{who} went here{did}.",
-            usable=bool(step.keys & USE), jump=bool(step.keys & JUMP), duck=bool(step.keys & DUCK),
+            "friends_way" if step.who == FRIEND else "known_way", "shown", step.at, angle, up, float(np.linalg.norm(d)), True, f"{who} {went} here{did}.",
+            usable=bool(step.keys & USE), jump=bool(step.keys & JUMP), duck=bool(step.keys & DUCK), climb=bool(step.keys & CLIMB), exact=True,
         )  # fmt: skip
 
     def notice(self, obs: Observation, stem: str, visited: Places, *, pressed_use: bool) -> None:

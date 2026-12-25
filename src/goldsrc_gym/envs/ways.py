@@ -24,12 +24,14 @@ from goldsrc_gym.types import ButtonMask
 
 FRIEND, SOMEBODY = "friend", "somebody"
 JUMP, DUCK, USE = 1, 2, 4
+CLIMB = 8  # only in a `Step`, found out from the ladders of the map
 POINT_UNITS = 32.0
 JUMP_IN_PLACE = 64.0  # units in one tick. More is a loaded game or a teleporter
 WAYS_PER_MAP = 6
 NEAR_ENOUGH = 700.0  # a way that is further off cannot be found
 LOST = 260.0
 STUCK_S = 12.0
+FELL_S = 0.6  # so long he has to be nearer to an earlier point, until he goes on from there
 _NAME = re.compile(r"^[a-z0-9_-]{1,31}$")
 
 
@@ -139,6 +141,7 @@ class Follower:
         self.way: Way | None = None
         self.index = 0
         self._since = 0.0
+        self._on_course = 0.0
         self._done: set[int] = set()
         self._wait_until = 0.0
         self.ended = ""  # why the last way was left: the end, or stuck
@@ -159,13 +162,14 @@ class Follower:
                 best = ((way.who != FRIEND, near + 40.0 * k), way, int(np.flatnonzero(d <= near + 48.0)[0]))
         if best is None:
             return False
-        self.way, self.index, self._since = best[1], best[2], clock
+        self.way, self.index, self._since, self._on_course = best[1], best[2], clock, clock
         return True
 
     def step(
-        self, stem: str, here: np.ndarray, clock: float, sees: Callable[[np.ndarray], np.ndarray], *, pressed_use: bool
-    ) -> Step | None:
-        """`sees` tells which of some points the eyes reach right now."""
+        self, stem: str, here: np.ndarray, clock: float, sees: Callable[[np.ndarray], np.ndarray], *, pressed_use: bool,
+        ladders: Sequence[tuple[Sequence[float], Sequence[float]]] = (),
+    ) -> Step | None:  # fmt: skip
+        """`sees` tells which of some points the eyes reach right now. `ladders` are the lowest and highest corners of each."""
         if stem != self.stem:
             self.forget()
             self.stem = stem
@@ -177,6 +181,7 @@ class Follower:
             return None
         assert self.way is not None
         points = self.way.points
+        self._start_again_after_a_fall(points, here, clock)
         d = np.linalg.norm(points[self.index : self.index + 60, :3] - here, axis=1)
         # Never run past a place where the person pressed use before it is done here too
         uses = np.flatnonzero(points[self.index : self.index + 60, 5].astype(int) & USE)
@@ -185,9 +190,7 @@ class Follower:
             self.index, self._since, gate = self.index + gate + 1, clock, None
             d = np.linalg.norm(points[self.index : self.index + 60, :3] - here, axis=1)
         if self.index >= len(points) - 2:
-            self._done.add(id(self.way))
-            self.way, self.ended = None, "the end"
-            return None
+            return self._arrived()
         reachable = d if gate is None else d[: gate + 1]
         nearest = int(np.argmin(reachable))
         if nearest > 0 and reachable[nearest] < 96.0:
@@ -201,22 +204,67 @@ class Follower:
                 self.way, self.ended = None, "stuck"
                 self._wait_until = clock + (4.0 if clock - self._since > STUCK_S else 0.5)
                 return None
-        return self._ahead(points, here, sees, gate)
+        if self.index >= len(points) - 1:
+            return self._arrived()
+        return self._ahead(points, here, sees, gate, ladders)
 
-    def _ahead(self, points: np.ndarray, here: np.ndarray, sees: Callable[[np.ndarray], np.ndarray], gate: int | None) -> Step:
+    def _start_again_after_a_fall(self, points: np.ndarray, here: np.ndarray, clock: float) -> None:
+        """Off a ladder, for example. Then the next point hangs in the air, and an earlier one is right here."""
+        before = np.linalg.norm(points[max(0, self.index - 40) : self.index + 1, :3] - here, axis=1)
+        back = len(before) - 1 - int(before.argmin())
+        if back < 2 or before.min() > 56.0 or before[-1] < 72.0:
+            self._on_course = clock
+        elif clock - self._on_course > FELL_S:
+            self.index, self._on_course = self.index - back, clock
+
+    def _arrived(self) -> None:
+        self._done.add(id(self.way))
+        self.way, self.ended = None, "the end"
+
+    def _ahead(
+        self, points: np.ndarray, here: np.ndarray, sees: Callable[[np.ndarray], np.ndarray], gate: int | None,
+        ladders: Sequence[tuple[Sequence[float], Sequence[float]]],
+    ) -> Step:  # fmt: skip
         assert self.way is not None
         rest = points[self.index :]
         left = float(np.linalg.norm(np.diff(rest[:, :3], axis=0), axis=1).sum())
-        keys = int(np.bitwise_or.reduce(rest[:4, 5].astype(int))) & ~USE
+        # A jump has to be where the person jumped. To duck a bit earlier does no harm
+        keys = int(np.bitwise_or.reduce(rest[:2, 5].astype(int))) & JUMP | int(np.bitwise_or.reduce(rest[:4, 5].astype(int))) & DUCK
         if gate == 0 or (gate is not None and np.linalg.norm(rest[gate, :3] - here) < 56.0):
             # Stand here and look where the person looked when they pressed use
             x, y, z, yaw, pitch, _ = (float(v) for v in rest[gate])
             a, b = math.radians(yaw), math.radians(-pitch)
             at = (x + 64.0 * math.cos(a) * math.cos(b), y + 64.0 * math.sin(a) * math.cos(b), z + 28.0 + 64.0 * math.sin(b))
             return Step(self.way.who, at, keys | USE, left)
-        some = rest[1 : 11 if gate is None else gate + 1, :3].astype(float)
+        last = 11 if gate is None else gate + 1
+        climb = _first_climb(rest[:last].astype(float), ladders)
+        if climb is not None:
+            foot = rest[climb].astype(float)
+            if math.dist(foot[:2], here[:2]) < 40.0:
+                return self._on_ladder(rest[climb : climb + 2].astype(float), here, left)
+            last = climb + 1  # to the ladder first, not to what is above it
+        some = rest[min(1, last - 1) : last, :3].astype(float)
         far = np.linalg.norm(some - here, axis=1)
         seen = np.flatnonzero(sees(some + (0.0, 0.0, 20.0)) & (far > 40.0))
         pick = int(seen[-1]) if len(seen) else min(int(np.searchsorted(np.maximum.accumulate(far), 72.0)), len(some) - 1)
         x, y, z = (float(v) for v in some[pick])
         return Step(self.way.who, (x, y, z + 28.0), keys, left)
+
+    def _on_ladder(self, piece: np.ndarray, here: np.ndarray, left: float) -> Step:
+        """Everything above is straight overhead, so face the way the person faced, look up or down, and walk into it."""
+        assert self.way is not None
+        yaw, pitch = math.radians(piece[0, 3]), piece[0, 4]
+        x, y = piece[1, 0] + 48.0 * math.cos(yaw), piece[1, 1] + 48.0 * math.sin(yaw)
+        up = min(max(-pitch, 30.0), 70.0) if piece[1, 2] > piece[0, 2] else -min(max(pitch, 50.0), 70.0)
+        z = here[2] + 28.0 + math.dist((x, y), here[:2]) * math.tan(math.radians(up))
+        return Step(self.way.who, (float(x), float(y), float(z)), CLIMB, left)
+
+
+def _first_climb(piece: np.ndarray, ladders: Sequence[tuple[Sequence[float], Sequence[float]]]) -> int | None:
+    """Where the way goes up or down a ladder for the first time. Lifts and falls do not count."""
+    d = np.abs(np.diff(piece[:, :3], axis=0))
+    for k in np.flatnonzero((d[:, 2] >= 12.0) & (d[:, 2] > 1.2 * np.hypot(d[:, 0], d[:, 1]))):
+        middle = (piece[k, :3] + piece[k + 1, :3]) / 2.0
+        if any(np.linalg.norm(np.clip(middle, lo, hi) - middle) < 48.0 for lo, hi in ladders):
+            return int(k)
+    return None

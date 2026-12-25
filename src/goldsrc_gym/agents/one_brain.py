@@ -17,21 +17,22 @@ import torch
 from torch import nn
 
 from goldsrc_gym.agents.campaign_ppo import CampaignPolicy
-from goldsrc_gym.envs.campaign_env import ACTION_SIZES, FORWARD, PITCH_DEG, YAW_DEG
+from goldsrc_gym.envs.campaign_env import ACTION_SIZES, FORWARD, PITCH_DEG, SIDE, YAW_DEG
 from goldsrc_gym.envs.senses import Option
 
 STATE_SIZE = 2560  # of Qwen3.5 4B
-WISH_SIZE = 9
+WISH_SIZE = 10
 JUMP, DUCK, USE = 1, 2, 4  # in campaign_env.BUTTONS
+EXACTLY = 3.0
 
 
 def wish_vector(option: Option | None) -> np.ndarray:
-    """Where the wish is, as the body feels it: is there one, direction, height, nearness, can it be used, is it seen, jump, duck."""
+    """Where the wish is, as the body feels it: is there one, direction, height, nearness, can it be used, is it seen, jump (-1: better not), duck, exactly here."""
     out = np.zeros(WISH_SIZE, dtype=np.float32)
     if option is not None:
         a = math.radians(option.angle)
         near = 1.0 / (1.0 + option.distance / 128.0)
-        out[:] = (1.0, math.cos(a), math.sin(a), np.clip(option.up / 45.0, -2.0, 2.0), near, option.usable, option.seen_now, option.jump, option.duck)
+        out[:] = (1.0, math.cos(a), math.sin(a), np.clip(option.up / 45.0, -2.0, 2.0), near, option.usable, option.seen_now, option.jump - option.climb, option.duck, option.exact)
     return out
 
 
@@ -95,12 +96,21 @@ def will(option: Option | None, strength: float) -> list[torch.Tensor]:
         return pull
     turn = max(-30.0, min(30.0, option.angle))
     look = max(-12.0, min(12.0, -option.up))  # positive pitch looks down
-    pull[0] += torch.tensor([v * (1.0 if abs(option.angle) < 50.0 else -0.5) for v in FORWARD])
     pull[2] -= torch.tensor([abs(v - turn) / 12.0 for v in YAW_DEG])
+    if option.exact:
+        # No side steps, and turn first. While exploring they are a good habit, but here he would circle around a ladder
+        on_course = abs(option.angle) < 35.0
+        pull[0] += EXACTLY * torch.tensor([float(v == (1.0 if on_course else 0.0)) for v in FORWARD])
+        pull[1] += EXACTLY * torch.tensor([float(v == 0.0) for v in SIDE])
+        pull[4][JUMP] += 1.5 if option.jump else -1.5
+        pull[4][JUMP | DUCK] += (1.5 if option.jump else -1.5) + 1.5 * (option.jump and option.duck)
+    else:
+        pull[0] += torch.tensor([v * (1.0 if abs(option.angle) < 50.0 else -0.5) for v in FORWARD])
     pull[3] -= torch.tensor([abs(v - look) / 12.0 for v in PITCH_DEG])
     if option.usable and option.distance < 90.0 and abs(option.angle) < 30.0:
         pull[4][USE] += 2.0
-    pull[4][JUMP] += 1.2 * option.jump
+    pull[4][JUMP] += 1.2 * option.jump - 3.0 * option.climb
+    pull[4][JUMP | DUCK] -= 3.0 * option.climb
     pull[4][DUCK] += 1.2 * option.duck
     return [strength * p for p in pull]
 
@@ -109,7 +119,7 @@ def _any_wish(rng: random.Random) -> Option:
     keys = rng.random()
     return Option(
         "", "", (0.0, 0.0, 0.0), rng.uniform(-180.0, 180.0), rng.gauss(0.0, 20.0), rng.expovariate(1.0 / 200.0), rng.random() < 0.7, "",
-        usable=rng.random() < 0.4, jump=keys < 0.15, duck=keys > 0.85,
+        usable=rng.random() < 0.4, jump=keys < 0.15, duck=keys > 0.85, climb=0.15 <= keys < 0.3, exact=rng.random() < 0.4,
     )  # fmt: skip
 
 

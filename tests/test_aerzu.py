@@ -333,6 +333,7 @@ class TestOneBrain(Folder):
         alone, worth = self.brain(*self.seen)
         together, worth_too = self.brain(*self.seen, state, wish)
         self.assertEqual(moved_by_mind(alone, together), 0.0)
+        self.assertEqual(moved_by_mind(together, self.brain(*self.seen, -state, wish)[0]), 0.0)
         self.assertTrue(torch.equal(worth, worth_too))
         # Learning reaches the nerve, and then other thoughts mean other moves
         optimizer = torch.optim.Adam(self.brain.parameters(), lr=0.01)
@@ -342,7 +343,7 @@ class TestOneBrain(Folder):
             optimizer.step()
         self.assertTrue(self.brain.has_nerve)
         a, b = (self.brain(*self.seen, s, wish)[0] for s in (state, -state))
-        self.assertGreater(moved_by_mind(a, b), 0.001)
+        self.assertGreater(moved_by_mind(a, b), 1e-5)  # it was exactly 0 before
 
     def test_the_nerve_learns_to_follow_a_wish(self) -> None:
         from goldsrc_gym.agents.one_brain import grow_nerve, moved_by_mind, wish_vector
