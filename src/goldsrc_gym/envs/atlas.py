@@ -7,6 +7,8 @@ save the same map at the same time are merged instead of overwriting each other.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import contextlib
 from dataclasses import dataclass, field
 import json
 import os
@@ -25,6 +27,8 @@ FOV_X_DEG = 90.0
 FOV_Y_DEG = 60.0
 MAX_SLOPE_DEG = 2.0  # steeper rays hit the floor or the ceiling before a wall
 SAVE_EVERY_S = 10.0
+LOCK_WAIT_S = 5.0
+LOCK_STALE_S = 30.0  # left behind by a program that was killed while saving
 _NAME = re.compile(r"^[a-z0-9_-]{1,31}$")
 
 Cell = tuple[int, int, int]  # x, y, floor
@@ -48,7 +52,7 @@ class Atlas:
     def __init__(self, folder: pathlib.Path | None = None) -> None:
         self.folder = folder or default_atlas_dir()
         self._plans: dict[str, _Plan] = {}
-        self._loaded: dict[str, int] = {}
+        self._loaded: dict[str, tuple[int, int]] = {}
         self._last_save = time.monotonic()
         self.refresh()
 
@@ -57,10 +61,15 @@ class Atlas:
         for path in self.folder.glob("*.json"):
             self._load(path)
 
-    def _load(self, path: pathlib.Path) -> None:
+    @staticmethod
+    def _stamp(path: pathlib.Path) -> tuple[int, int]:
+        info = path.stat()
+        return info.st_mtime_ns, info.st_size
+
+    def _load(self, path: pathlib.Path, *, always: bool = False) -> None:
         try:
-            stamp = path.stat().st_mtime_ns
-            if self._loaded.get(path.stem) == stamp:
+            stamp = self._stamp(path)
+            if not always and self._loaded.get(path.stem) == stamp:
                 return
             data = json.loads(path.read_text(encoding="utf-8"))
             cells = {k: {(x, y, z) for x, y, z in zip(*[iter(data[k])] * 3)} for k in ("walls", "visited")}
@@ -99,25 +108,59 @@ class Atlas:
         if len(plan.walls) + len(plan.visited) != before:
             plan.changed, plan.updated = True, time.time()
 
+    @contextlib.contextmanager
+    def _only_one_saves(self) -> Iterator[bool]:
+        """Another program must not save between our reading and our writing. Yields False if it is not our turn."""
+        lock = self.folder / ".lock"
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                break
+            except (FileExistsError, PermissionError):  # Windows also refuses while it is being deleted
+                with contextlib.suppress(OSError):
+                    if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
+                        lock.unlink(missing_ok=True)
+                        continue
+                if time.monotonic() > deadline:
+                    yield False
+                    return
+                time.sleep(0.005)
+        try:
+            yield True
+        finally:
+            os.close(handle)
+            lock.unlink(missing_ok=True)
+
     def save(self, *, force: bool = False) -> None:
         if not force and time.monotonic() - self._last_save < SAVE_EVERY_S:
             return
         self._last_save = time.monotonic()
+        if not any(plan.changed for plan in self._plans.values()):
+            return
         self.folder.mkdir(parents=True, exist_ok=True)
+        with self._only_one_saves() as our_turn:
+            if our_turn:
+                self._save_changed()
+
+    def _save_changed(self) -> None:
         for stem, plan in self._plans.items():
             if not plan.changed:
                 continue
             path = self.folder / f"{stem}.json"
-            self._load(path)
+            # Always read again: two quick saves can carry the same time, and then the other one would be lost
+            self._load(path, always=True)
             tmp = self.folder / f"{stem}.{os.getpid()}.tmp"
             tmp.write_text(json.dumps(self.plan(stem) | {"updated": plan.updated}), encoding="utf-8")
-            try:
-                os.replace(tmp, path)
-            except PermissionError:  # Windows: being read right now. The next save tries again
-                tmp.unlink(missing_ok=True)
-                continue
-            self._loaded[stem] = path.stat().st_mtime_ns
-            plan.changed = False
+            for _ in range(50):
+                try:
+                    os.replace(tmp, path)
+                    self._loaded[stem] = self._stamp(path)
+                    plan.changed = False
+                    break
+                except PermissionError:  # Windows: being read right now
+                    time.sleep(0.01)
+            tmp.unlink(missing_ok=True)
 
     def plan(self, stem: str) -> dict[str, Any]:
         plan = self._plans.get(stem, _Plan())

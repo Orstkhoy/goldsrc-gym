@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -102,10 +103,40 @@ class TestPanel(unittest.TestCase):
         for atlas, x in ((hunt, 0.0), (training, 3200.0)):
             atlas.extend("c1a0", (x, 0.0, 0.0), 0.0, 0.0, view, kind)
         hunt.save(force=True)
+        path = self.dir / "maps" / "c1a0.json"
+        first = path.stat().st_mtime_ns
         training.save(force=True)
+        os.utime(path, ns=(first, first))  # quick saves can carry the same time
         hunt.extend("c1a0", (0.0, 3200.0, 0.0), 0.0, 0.0, view, kind)
         hunt.save(force=True)
         self.assertEqual(Atlas(self.dir / "maps").listing()[0]["places"], 3)
+
+    def test_many_programs_saving_at_once_lose_nothing(self) -> None:
+        view, kind = np.full((1, 32), 100.0), np.ones((1, 32), dtype=np.uint8)
+
+        def work(row: int) -> None:
+            atlas = Atlas(self.dir / "maps")
+            for step in range(15):
+                atlas.extend("c1a0", (320.0 * step, 320.0 * row, 0.0), 0.0, 0.0, view, kind)
+                atlas.save(force=True)
+
+        threads = [threading.Thread(target=work, args=(row,)) for row in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(Atlas(self.dir / "maps").listing()[0]["places"], 60)
+        self.assertEqual([p.name for p in (self.dir / "maps").iterdir()], ["c1a0.json"], "nothing is left lying around")
+
+    def test_lock_of_a_killed_program_does_not_block_forever(self) -> None:
+        (self.dir / "maps").mkdir()
+        lock = self.dir / "maps" / ".lock"
+        lock.touch()
+        os.utime(lock, (time.time() - 3600, time.time() - 3600))
+        atlas = Atlas(self.dir / "maps")
+        atlas.extend("c1a0", (0.0, 0.0, 0.0), 0.0, 0.0, np.full((1, 32), 100.0), np.ones((1, 32), dtype=np.uint8))
+        atlas.save(force=True)
+        self.assertEqual(len(Atlas(self.dir / "maps").listing()), 1)
 
     def test_panel_only_shows_maps_when_the_run_records_them_itself(self) -> None:
         self._place(0.0, 0.0, 0.0, 512.0)
