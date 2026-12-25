@@ -1,195 +1,106 @@
-# GoldSrc Gym (`goldsrc-gym`)
+# GoldSrc Gym
 
 [![CI](https://github.com/Orstkhoy/goldsrc-gym/actions/workflows/ci.yml/badge.svg)](https://github.com/Orstkhoy/goldsrc-gym/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
-[![Engine: GoldSrc Reborn](https://img.shields.io/badge/Engine-GoldSrc%20Reborn-orange.svg)](https://github.com/Orstkhoy/goldsrc-reborn)
 
-**`goldsrc-gym`** is a clean-room, MIT-licensed **Embodied Reinforcement Learning Environment, Cross-Modal Playthrough Video Accelerator, and Automated Campaign Bug Oracle** built for [**GoldSrc Reborn**](https://github.com/Orstkhoy/goldsrc-reborn) (Half-Life 1 & Counter-Strike 1.6).
+GoldSrc Gym lets bots play the original Half-Life single-player maps to find bugs in the engine. It is made for [GoldSrc Reborn](https://github.com/Orstkhoy/goldsrc-reborn), an open source engine that is compatible with Half-Life.
 
-The goal is an agent that learns to play Half-Life's singleplayer campaign (`c0a0` through `c5a1`) in the real engine and reports the engine bugs it finds, **without shipping any copyrighted Valve or video assets**.
+When a bot notices something wrong, the gym replays the recording from a fresh start. It only reports a bug that happens again in every replay, and a person decides whether the bug is real.
 
-### Status: early alpha
+The gym is also a Python environment for reinforcement learning, where a bot learns from rewards by trying things out.
 
-| Part | Today |
-| :--- | :--- |
-| 8 procedural skill rooms, bug watchdogs, trace reduction, NumPy trainer | Working |
-| Learning to explore real campaign maps in `goldsrc-reborn` (`goldsrc-gym campaign`) | First version. Needs the engine's `gsr_qa_worker`, your own copy of Half-Life, and PyTorch |
-| Finishing the campaign, fighting, solving puzzles | Not yet. The agent is only rewarded for reaching new places and maps |
-| Engine savestates, script fallback counters, HUD and render checks | Not possible yet. The engine does not report them |
-| PyTorch LSTM network | Defined, but no trainer uses it yet |
-| Video priors | Experimental, only tried on the procedural rooms |
+No game files are included. To play real maps, you need your own copy of Half-Life.
 
-The procedural rooms are simple: random input solves nearly all of them. Use `goldsrc-gym eval` to compare a policy with random input and with the best single repeated action before calling it trained.
+## Status
 
-> **AI Agents & Contributors:** Read [**`AGENTS.md`**](AGENTS.md) and the [**Documentation Hub (`docs/README.md`)**](docs/README.md) first for module DAG rules, ABI lockstep checks, and preflight invariants.
+The project is an early alpha.
 
----
+**What works today**
 
-## Architecture Overview
+- Bots play all single-player maps and report bugs, each with a recording that can be replayed.
+- They notice five kinds of problems: the player is stuck in a wall, a moving platform pushes or throws the player around, a crate or glass does not do what the map asks for, the engine crashes or freezes, and the player state contains invalid numbers.
+- A control panel in the browser shows the bots live and collects the bug reports. It can also be opened on a phone.
+- A bot can learn to explore a real map.
 
-This is the target design. See the status table above for what exists.
+**What does not work yet**
 
-```mermaid
-flowchart LR
-    subgraph Engine["GoldSrc Reborn Workers (100 Hz Lockstep)"]
-        W1["SHM Ring (QaShmSlot)"]
-        RPC["Localhost JSON-RPC"]
-    end
+- The bots miss most bugs. In the last full exam, they found 0 of 10 old engine bugs that were put back. The checks for moving platforms, crates and glass are newer than that exam.
+- One bot learns from every hunt, but it is not proven that this makes it better on real maps.
+- The bots explore. They do not fight, solve puzzles or finish the campaign.
+- Nothing is drawn, so the bots cannot see wrong textures or a broken display.
 
-    subgraph Policy["Self-Learning RL & Video Priors"]
-        OBS["64x36 RayGrid + 160x120 RGB"]
-        RNN["Recurrent PPO (LSTM) + RND/E3B"]
-        VID["Optional VPT IDM + VIP/RayCLIP"]
-        POOL["Go-Explore Frontier Saves"]
-    end
+The [roadmap](docs/ROADMAP.md) lists what comes next.
 
-    subgraph Oracle["Upstream Taint Gate & Bug Oracle"]
-        GATE{"Monotonic Taint == 0?"}
-        BISECT["ddmin Trace Bisector"]
-        REPRO["Zero-Asset Bug Bundle"]
-    end
+## Requirements
 
-    W1 --> OBS
-    OBS --> GATE
-    GATE -- "Clean (tau = 0)" --> RNN
-    VID -. "Telescoping Phi(s)" .-> RNN
-    GATE -- "Untainted Milestone" --> POOL
-    POOL -- "Restore Frontier" --> RPC
-    RNN -- "step_ticks(4, 0.01s)" --> W1
-    GATE -- "Tainted / Invariant Fail" --> BISECT
-    BISECT --> REPRO
-```
+- Python 3.11 or newer on Windows or Linux. macOS is paused until GoldSrc Reborn `v1.0.0`.
+- For real maps: your own copy of Half-Life and the program `gsr_qa_worker`, which you build from the source code of GoldSrc Reborn.
+- For bots that learn on real maps: PyTorch.
 
-### Key Capabilities
+[Installing](docs/INSTALLING.md) explains each step.
 
-- **Zero-Copy Shared-Memory + JSON-RPC Dual Plane (`protocol/qa_shm_abi.h`):** Lockstep atomic ring buffer (`QaShmSlot`) exchanges `UserCmd` actions, `64x36` 3D RayGrid tensors, `160x120` offscreen RGB frames, and QA counters without touching `goldsrc-reborn`'s `engine_ffi.h` or serializing JSON in the hot loop.
-- **Taint-Gated `Go-Explore` & Reward Shaping (`goldsrc_gym.agents`):** Prevents RL agents from reward-hacking silent engine fallbacks (such as `1.5s` stuck-NPC warps or `15.0s` script timeouts). Taint latches monotonically across `trigger_changelevel` transitions, zeroing intrinsic bonuses and quarantining tainted trajectories before they enter the frontier savestate pool.
-- **8 Built-In Clean-Room Procedural Skill Gyms (`goldsrc_gym.procedural_gyms`):** Train crouch-jumping (`Hull 3`), `func_pushable` crate bridges, delayed button-door relays, ladder climbing, moving trams (`func_tracktrain`), breakable vents, ally scanner escorts, and arena combat immediately after `pip install` — **zero Half-Life files required**.
-- **Cross-Modal Playthrough Video Priors (`goldsrc_gym.video_priors`):** Optional OpenAI `VPT`-style Inverse Dynamics action priors paired with a 128-D `VIP + RayCLIP` latent bridge (`RGB <-> 3D RayGrid`) so headless CPU workers benefit from casual human longplay videos while automatically filtering out bunnyhop/boost speedruns.
-- **Deterministic Two-Layer Bug Oracle & Delta Debugger (`goldsrc_gym.oracle`):** Layer-1 physics/script watchdogs + Layer-2 GPU/HUD invariant counters (emissive crate spikes, missing scoped HUD quads, premature model culling) paired with Zeller's `ddmin` trace bisector to emit minimal, zero-asset GitHub Issue reproduction bundles.
+## Quick start
 
----
-
-## Quickstart (Runs Out-of-the-Box in 10 Seconds)
+Install the gym and check that it works. This needs no game files:
 
 ```bash
 git clone https://github.com/Orstkhoy/goldsrc-gym.git
 cd goldsrc-gym
 pip install -e .
-
-# Optional: install PyTorch + Gymnasium + video decoding extras
-pip install -e ".[rl,video,dev]"
-
-# Verify C/Python SHM ABI, acyclic module DAG, asset hygiene & full test suite
-python3 tools/preflight.py
-
-# Inspect environment health, procedural gyms & vectorized throughput
 goldsrc-gym doctor
-goldsrc-gym list-gyms
-goldsrc-gym bench --workers 16 --steps 4000
-
-# Fit cross-modal RayCLIP + VPT priors and train a small recurrent PPO agent (NumPy)
-goldsrc-gym train-priors --episodes-per-gym 2
-goldsrc-gym train --gym crouch_jump --workers 4 --iterations 8 --steps-per-iter 32
-
-# Compare the result with random input and the best single action
-goldsrc-gym eval ~/.cache/goldsrc-gym/checkpoints/crouch_jump_policy.npz --gym crouch_jump --episodes 10
+goldsrc-gym bench
 ```
 
-### Learning in the Real Engine
-
-Build `gsr_qa_worker` in [`goldsrc-reborn`](https://github.com/Orstkhoy/goldsrc-reborn), then:
-
-```bash
-pip install -e ".[rl]"
-goldsrc-gym campaign --engine-bin path/to/gsr_qa_worker --game-dir "path/to/Half-Life" --map-stem c1a0
-```
-
-While it runs, `goldsrc-gym panel` opens a control panel in your browser. It shows what every engine sees and does, a floor plan, the learning curve and the bugs found, and can pause or stop the training. It is only reachable from your own computer, unless you allow your phone.
-
-This trains for a million decisions, then compares the policy with random input and with a scripted explorer that never learns. Game files are only read from your installation.
-
-### The Panel on Your Phone
-
-```bash
-goldsrc-gym panel --phone --mail-link
-```
-
-This also serves the panel in your home network and mails you a link with a secret key. Open it on a phone in the same Wi-Fi, once is enough. On the phone you can look, judge bugs, pause and resume. Stopping a run, starting the game and posting issues still need the computer. `--new-key` locks out every phone that had an old link. The connection is not encrypted, so use it only in a network you trust.
-
-Windows Firewall blocks other devices at first. Allow the panel for your own private network once, in a PowerShell window that runs as administrator:
-
-```powershell
-New-NetFirewallRule -DisplayName "GoldSrc Gym panel" -Direction Inbound -Protocol TCP -LocalPort 8765 -Profile Private -RemoteAddress LocalSubnet -Action Allow
-```
-
-### Finding Engine Bugs
+With Half-Life and `gsr_qa_worker`, let the bots look for bugs for an hour:
 
 ```bash
 goldsrc-gym hunt --engine-bin path/to/gsr_qa_worker --game-dir "path/to/Half-Life" --minutes 60
-goldsrc-gym panel --game-bin path/to/goldsrc_reborn --game-dir "path/to/Half-Life"
 ```
 
-The bots play every single-player map in turn. An alarm only becomes a report if it happens again in 3 of 3 replays from a fresh start. Reports are shortened, merged with known ones, and wait in the panel's inbox for your verdict. "Watch in game" plays the recording in the normal game window and then hands you control. Bugs you confirmed can be posted as a GitHub issue with "Create issue", after you have seen the full text. This uses the sign-in of the `gh` program. `goldsrc-gym check-bugs` replays all stored bugs on another engine build.
-
-`goldsrc-gym mail setup you@gmail.com` sends you a mail for every new bug right away, and a short summary when a hunt ends. It asks for a Google app password, which is kept in the Windows Credential Manager. `goldsrc-gym mail off` deletes it again.
-
-**One bot learns from every hunt.** It plays on about a third of the engines, is rewarded for reaching new places, trains after every map, and is saved in `~/.cache/goldsrc-gym/hunter.pt`, so the next hunt starts with everything it knows. The script and random input never learn. They are the yardstick, and every hunt ends with a line that says who got further. This needs PyTorch (`pip install "goldsrc-gym[rl]"`), otherwise the hunt runs without it. `--policy` lets the bot start from a policy you trained with `goldsrc-gym campaign`, and `--no-learn` switches it off.
-
-While `goldsrc-gym mail replies` runs, you can answer such a mail with one word: `real`, `false`, `undo` or `status`. Only replies from your own address with the secret code of the original mail count, and everything else is ignored. The mailbox is opened read-only.
-
-So far the bots notice players stuck in solid geometry, players who slide on moving platforms or are thrown off when they jump, crashes, freezes and invalid numbers. Slides need a `gsr_qa_worker` that measures them.
-
-### The Exam
+Open the control panel in a second terminal to watch them and to judge what they find:
 
 ```bash
-goldsrc-gym exam --engine-src path/to/goldsrc-reborn --game-dir "path/to/Half-Life"
+goldsrc-gym panel
 ```
 
-How many real bugs would the bots notice? The exam puts ten fixed bugs back into a private copy of the engine, one at a time, and lets the bots play the maps where they happened. A bug counts as found only if a proven report is really about it: it must happen again in 3 of 3 replays with the bug and in none without it. The same maps are also played on the healthy engine to count false alarms, and a control bug makes sure that the exam itself works. Your engine folder is only read. The private copy, the reports and the results are kept in `~/.cache/goldsrc-gym/exam`.
+The panel can also be [opened on a phone](docs/CONTROL_PANEL.md#use-the-panel-on-your-phone). If the phone cannot reach it, [allow it in Windows Firewall](docs/CONTROL_PANEL.md#allow-the-panel-in-windows-firewall).
 
-### Minimal Python Example
+## Commands
 
-```python
-from goldsrc_gym import GoldSrcVectorEnv, GoExploreFrontierPool, TaintGatedRewardShaper
+These commands play real maps and handle the bugs that were found:
 
-vec_env = GoldSrcVectorEnv(num_envs=8, gym_id="crouch_jump", seed=42)
-pool = GoExploreFrontierPool(max_entries=512)
-shaper = TaintGatedRewardShaper()
-
-obs = vec_env.reset()
-for step in range(250):
-    actions = vec_env.sample_random_actions()
-    next_obs, ext_rewards, dones, infos = vec_env.step(actions)
-    total_rewards = [
-        shaper.compute(ext_r, info["novelty"], info["phi_prev"], info["phi_next"], info["tainted"], info["newly_tainted"])
-        for ext_r, info in zip(ext_rewards, infos)
-    ]
-    for i, info in enumerate(infos):
-        if info["milestone_reached"]:
-            pool.try_archive(cell_key=info["cell_key"], snapshot_bytes=info["snapshot"], tainted=info["tainted"])
-```
-
----
-
-## Latest Release (`v0.1.1`)
-
-- Shipped the full self-learning & worker supervision foundation: cross-process `NamedSharedMemorySlot`, crash-recovering `EngineWorkerPool` (`L1_ENGINE_WORKER_CRASH` capture + auto-respawn), `RndE3bCuriosity` (Random Network Distillation + $O(d^2)$ Sherman-Morrison `E3B`), `CampaignRLTrainer` (Recurrent Clipped-PPO + `GAE` + `Go-Explore` frontier resets + `ddmin` bug export), self-supervised `VPT + RayCLIP` `train-priors`, and `goldsrc-gym train` / `eval` CLI commands. See [**`CHANGELOG.md`**](CHANGELOG.md) for full history.
-
----
-
-## Repository Map
-
-| Path | Responsibility |
+| Command | What it does |
 | :--- | :--- |
-| [`AGENTS.md`](AGENTS.md) | Authoritative rules for AI agents & human contributors |
-| [`docs/`](docs/README.md) | `"One Fact, One File"` architecture, roadmap & formal subsystem specs |
-| [`protocol/`](protocol/qa_shm_abi.h) | Single-header C11/C++20 `QaShmSlot` binary ABI & JSON-RPC control schema |
-| [`src/goldsrc_gym/`](src/goldsrc_gym/__init__.py) | Acyclic Python SDK (`types` → `protocol` → `procedural_gyms` → `oracle` → `envs` → `video_priors` → `agents` → `panel` → `cli`) |
-| [`tools/`](tools/preflight.py) | `preflight.py`, `check_shm_abi.py` (with native C `offsetof` check), and `bump_version.py` |
-| [`tests/`](tests/) | Deterministic unit & integration test suites (`unittest` & `pytest` compatible) |
+| [`hunt`](docs/BUG_HUNTING.md) | Lets the bots look for bugs |
+| [`check-bugs`](docs/BUG_HUNTING.md#check-stored-bugs-on-another-build) | Replays all stored bugs on another engine build |
+| [`panel`](docs/CONTROL_PANEL.md) | Opens the control panel |
+| [`mail`](docs/MAIL.md) | Sends new bugs by mail and reads your verdicts from replies |
+| [`campaign`](docs/TRAINING.md) | Trains a bot to explore one map |
+| [`exam`](docs/EXAM.md) | Counts how many old bugs the bots find again |
+
+These commands need no game files:
+
+| Command | What it does |
+| :--- | :--- |
+| `doctor` | Shows your Python setup |
+| [`list-gyms`](docs/PRACTICE_ROOMS.md) | Lists the eight practice rooms |
+| [`train`, `eval`](docs/PRACTICE_ROOMS.md#train-and-evaluate) | Train a small policy in a practice room and compare it with simple players |
+| `bench` | Measures how fast the practice rooms run |
+| [`train-priors`, `ingest-video`](docs/VIDEO_PRIORS.md) | Experiment with hints from gameplay videos |
+| [`verify-abi`](docs/PROTOCOL.md) | Checks the memory layout that is shared with the engine |
+
+`goldsrc-gym <command> --help` lists the options of a command.
+
+## Documentation
+
+- [All documentation pages](docs/README.md)
+- [Architecture](docs/ARCHITECTURE.md): how the parts fit together
+- [Changelog](CHANGELOG.md): what changed in each version
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. AI agents also follow [AGENTS.md](AGENTS.md). Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-Released under the [**MIT License**](LICENSE). Zero Valve, Half-Life, Counter-Strike, or third-party mod assets are included in or distributed with this repository.
+[MIT](LICENSE). This repository contains no files from Valve, Half-Life, Counter-Strike or any mod.
