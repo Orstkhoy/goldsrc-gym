@@ -10,7 +10,7 @@
 
 1. **Zero JSON Overhead in the `100 Hz` Loop:** All per-step inputs (`UserCmd`, `step_ticks`) and outputs (proprioception, taint/watchdog counters, `64x36` 3D RayGrid, `160x120` RGB frame) live in a single fixed-size **`67,136`-byte** (`1,049 x 64B` cache lines) little-endian memory-mapped struct (`GsrQaShmSlot`).
 2. **Zero Implicit Padding:** Every field offset is naturally aligned, every major block boundary (`0`, `48`, `96`, `224`, `320`, `4928`, `7232`, `9536`, `67136`) is explicitly padded and verified via `static_assert` in C11/C++20 and `python3 tools/check_shm_abi.py` in CI.
-3. **Zero `engine_ffi.h` Coupling:** `goldsrc_reborn` links `qa_shm_abi.h` only inside its optional `QaHarness` translation unit, leaving `goldsrc_launcher.exe` untouched.
+3. **Zero `engine_ffi.h` Coupling:** only the separate `gsr_qa_worker` program in `goldsrc-reborn` uses `qa_shm_abi.h`. The game and `goldsrc_launcher.exe` stay untouched.
 
 ## 2. `GsrQaShmSlot` Memory Map (`67,136` Bytes Total)
 

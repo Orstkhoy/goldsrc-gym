@@ -6,7 +6,7 @@
 
 | Version | Supported |
 | :--- | :--- |
-| `v0.1.x` (`v0.1.0` & `main`) | Yes |
+| `v0.1.x` (`v0.1.1` & `main`) | Yes |
 
 ## Security Scope
 
