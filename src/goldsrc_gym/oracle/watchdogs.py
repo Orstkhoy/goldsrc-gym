@@ -104,6 +104,9 @@ class BugWatchdogSuite:
             )
         self._prev_npc_timeout = telemetry.npc_script_timeout_count
 
+        if telemetry.all_solid_ticks == 0:
+            # Free again. A player who was stuck for a moment can still run into a real trap later
+            self._emitted_rules.discard((telemetry.map_stem, "L1_HULL_ALL_SOLID"))
         if telemetry.all_solid_ticks >= self.thresholds.max_all_solid_ticks:
             emit(
                 "L1_HULL_ALL_SOLID",

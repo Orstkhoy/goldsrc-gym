@@ -1,5 +1,5 @@
 """
-Rank 6: Mails a short report after a hunt that found new bugs.
+Rank 6: Mails every new bug right away, and a short summary when a hunt ends.
 
 The password is typed by the user, never passed on a command line, and never written to a plain file:
 on Windows it is kept in the Credential Manager, elsewhere it must be in `GSR_MAIL_PASSWORD`.
@@ -11,10 +11,13 @@ from collections.abc import Sequence
 import ctypes
 from dataclasses import asdict, dataclass
 from email.message import EmailMessage
+import hashlib
+import hmac
 import json
 import os
 import pathlib
 import re
+import secrets
 import smtplib
 import ssl
 import sys
@@ -23,6 +26,8 @@ from goldsrc_gym.envs.bug_store import BugReport
 
 SECRET_NAME = "goldsrc-gym-mail"
 PASSWORD_VARIABLE = "GSR_MAIL_PASSWORD"
+PANEL = "http://127.0.0.1:8765"
+ABOUT_HUNT = "hunt"
 _ADDRESS = re.compile(r"^[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+$")
 
 
@@ -119,31 +124,83 @@ def load_password(name: str = SECRET_NAME) -> str | None:
     return os.environ.get(PASSWORD_VARIABLE) or _stored_password(name)
 
 
-def bug_mail(settings: MailSettings, bugs: Sequence[BugReport], *, maps_played: int, hours: float) -> EmailMessage:
-    """One mail for a whole hunt. Contains no local paths."""
-    bugs = sorted(bugs, key=lambda b: b.level != "blocker")
-    blockers = sum(b.level == "blocker" for b in bugs)
-    count = "1 new bug" if len(bugs) == 1 else f"{len(bugs)} new bugs"
-    lines = [
-        f"The debug bots played {maps_played} maps ({hours:.1f} hours of game time) and proved {count}.",
-        "Each one happened again in 3 of 3 replays.",
-        "",
-    ]
-    for i, bug in enumerate(bugs, start=1):
-        x, y, z = bug.at
-        lines += [
-            f"{i}. {'[BLOCKS THE GAME] ' if bug.level == 'blocker' else ''}{bug.title} on {bug.map}",
-            f"   {bug.severity}. {bug.escape}",
-            f"   {bug.how.replace('`', '')}.",
-            f"   Position: {x:.0f} {y:.0f} {z:.0f}",
-            "",
-        ]
-    lines += ["Watch and judge them in the control panel on your PC: http://127.0.0.1:8765", ""]
+def reply_key_path() -> pathlib.Path:
+    return settings_path().with_name("mail-reply-key.txt")
+
+
+def load_reply_key(*, create: bool = False) -> str | None:
+    """The secret behind the codes in our mails. Without it, replies are switched off."""
+    path = reply_key_path()
+    if path.is_file():
+        return path.read_text(encoding="ascii").strip() or None
+    if not create:
+        return None
+    key = secrets.token_hex(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(key, encoding="ascii")
+    return key
+
+
+def reply_code(key: str, about: str) -> str:
+    """Proves that a reply answers our own mail about exactly this bug."""
+    return hmac.new(key.encode("ascii"), about.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
+def note(settings: MailSettings, subject: str, lines: Sequence[str], *, about: str = "") -> EmailMessage:
+    """A mail to the user's own address. With `about`, and if replies are switched on, it can be answered."""
+    key = load_reply_key() if about else None
+    if key is not None:
+        subject = f"{subject} [gsr-{reply_code(key, about)}]"
+        words = "status" if about == ABOUT_HUNT else "real, false, undo or status"
+        lines = [*lines, "", f"You can answer this mail with one word: {words}."]
     message = EmailMessage()
-    message["Subject"] = f"Debug bots: {count}" + (f", {blockers} blocking the game" if blockers else "")
+    message["Subject"] = subject
     message["From"] = message["To"] = settings.address
-    message.set_content("\n".join(lines))
+    message.set_content("\n".join(lines) + "\n")
     return message
+
+
+def bug_mail(settings: MailSettings, bug: BugReport) -> EmailMessage:
+    """Sent as soon as a new bug is proven. Contains no local paths."""
+    x, y, z = bug.at
+    return note(
+        settings,
+        f"Debug bots: new bug on {bug.map}" + (", blocks the game" if bug.level == "blocker" else ""),
+        [
+            f"{bug.title} on {bug.map}.",
+            "",
+            f"{bug.severity}. {bug.escape}",
+            f"{bug.how.replace('`', '')}.",
+            f"Position: {x:.0f} {y:.0f} {z:.0f}",
+            f"It happened again in {bug.replays} replays.",
+            "",
+            f"Watch and judge it in the control panel on your PC: {PANEL}",
+        ],
+        about=bug.id,
+    )
+
+
+def summary_mail(
+    settings: MailSettings, bugs: Sequence[BugReport], *, maps_played: int, hours: float, known_again: int, thrown_away: int
+) -> EmailMessage:
+    """Sent when a hunt ends, also if it found nothing. Contains no local paths."""
+    bugs = sorted(bugs, key=lambda b: b.level != "blocker")
+    count = "no new bugs" if not bugs else "1 new bug" if len(bugs) == 1 else f"{len(bugs)} new bugs"
+    lines = [f"The hunt is over: {maps_played} maps played, {hours:.1f} hours of game time, {count}.", ""]
+    lines += [f"- {b.title} on {b.map}" + (" (blocks the game)" if b.level == "blocker" else "") for b in bugs]
+    lines += [""] if bugs else []
+    lines += [f"Known bugs seen again: {known_again}", f"Alarms thrown away as harmless: {thrown_away}"]
+    if bugs:
+        lines += ["", f"Watch and judge the new ones in the control panel on your PC: {PANEL}"]
+    return note(settings, f"Debug bots: hunt over, {count}", lines, about=ABOUT_HUNT)
+
+
+def setup_mail(settings: MailSettings) -> EmailMessage:
+    return note(
+        settings,
+        "Debug bots: mail works",
+        ["From now on you get a mail for every new bug right away, and a short summary when a hunt ends."],
+    )
 
 
 def send(message: EmailMessage, settings: MailSettings, password: str) -> None:

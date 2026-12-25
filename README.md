@@ -133,9 +133,19 @@ goldsrc-gym panel --game-bin path/to/goldsrc_reborn --game-dir "path/to/Half-Lif
 
 The bots play every single-player map in turn. An alarm only becomes a report if it happens again in 3 of 3 replays from a fresh start. Reports are shortened, merged with known ones, and wait in the panel's inbox for your verdict. "Watch in game" plays the recording in the normal game window and then hands you control. Bugs you confirmed can be posted as a GitHub issue with "Create issue", after you have seen the full text. This uses the sign-in of the `gh` program. `goldsrc-gym check-bugs` replays all stored bugs on another engine build.
 
-`goldsrc-gym mail setup you@gmail.com` sends you one mail after each hunt that proves new bugs. It asks for a Google app password, which is kept in the Windows Credential Manager. `goldsrc-gym mail off` deletes it again.
+`goldsrc-gym mail setup you@gmail.com` sends you a mail for every new bug right away, and a short summary when a hunt ends. It asks for a Google app password, which is kept in the Windows Credential Manager. `goldsrc-gym mail off` deletes it again.
+
+While `goldsrc-gym mail replies` runs, you can answer such a mail with one word: `real`, `false`, `undo` or `status`. Only replies from your own address with the secret code of the original mail count, and everything else is ignored. The mailbox is opened read-only.
 
 So far the bots notice players stuck in solid geometry, crashes, freezes and invalid numbers.
+
+### The Exam
+
+```bash
+goldsrc-gym exam --engine-src path/to/goldsrc-reborn --game-dir "path/to/Half-Life"
+```
+
+How many real bugs would the bots notice? The exam puts ten fixed bugs back into a private copy of the engine, one at a time, and lets the bots play the maps where they happened. A bug counts as found only if a proven report is really about it: it must happen again in 3 of 3 replays with the bug and in none without it. The same maps are also played on the healthy engine to count false alarms, and a control bug makes sure that the exam itself works. Your engine folder is only read. The private copy, the reports and the results are kept in `~/.cache/goldsrc-gym/exam`.
 
 ### Minimal Python Example
 

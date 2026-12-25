@@ -8,6 +8,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 
 import numpy as np
 
@@ -131,6 +132,13 @@ class TestBugLab(WithFaultyEngine):
         result = self._examine([action(1.0)] * 12, STUCK, (0.0, 900.0))
         self.assertIn("only 0 of 3", str(result))
 
+    def test_earlier_harmless_alarm_does_not_hide_the_real_bug(self) -> None:
+        brief = [*[action(yaw=45.0)] * 2, *[action(1.0)] * 10, *[action()] * 7]  # stuck for a moment at (0, 320)
+        result = self._examine([*brief, *[action(yaw=-45.0)] * 2, *[action(1.0)] * 11, action()], STUCK, (320.0, 320.0))
+        assert isinstance(result, BugReport), result
+        self.assertGreaterEqual(result.at[0], 256.0)
+        self.assertEqual(result.severity, "The player cannot continue")
+
     def test_crash_is_proven_and_shortened(self) -> None:
         result = self._examine([action(side=1.0), action(side=-1.0), *[action(-1.0)] * 10], CRASH, (-288.0, 0.0))
         assert isinstance(result, BugReport)
@@ -150,7 +158,12 @@ class TestHunt(WithFaultyEngine):
         store = BugStore(self.dir / "bugs")
         said: list[str] = []
         atlas = Atlas(self.dir / "maps")
-        first = hunt(self._config(), ["slowmap"], store, seconds=0.1, workers=4, episode_steps=20, atlas=atlas, say=said.append)
+        told: list[str] = []
+        first = hunt(
+            self._config(), ["slowmap"], store, seconds=0.1, workers=4, episode_steps=20, atlas=atlas, say=said.append,
+            on_new_bug=lambda found: told.append(found.id),
+        )
+        self.assertEqual(told, first.new_bugs, "every new bug is announced at once")
         self.assertGreater(Atlas(self.dir / "maps").listing()[0]["places"], 1, "the hunt saves its maps without a panel")
         self.assertEqual(first.maps_played, 1)
         self.assertGreaterEqual(len(first.new_bugs), 1)
@@ -159,6 +172,15 @@ class TestHunt(WithFaultyEngine):
         self.assertGreaterEqual(second.known_again, 1)
         self.assertEqual(len(store.all()), known + len(second.new_bugs))
         self.assertTrue(any(line.startswith("[BUG]") for line in said))
+
+    def test_crawling_map_does_not_eat_the_whole_night(self) -> None:
+        with unittest.mock.patch("goldsrc_gym.agents.bug_hunt.ROUND_SECONDS", 0.3):
+            result = hunt(
+                self._config(), ["testmap"], BugStore(self.dir / "bugs"), seconds=60.0, rounds=2, workers=2,
+                episode_steps=10**6, say=lambda _: None,
+            )
+        self.assertEqual(result.maps_played, 2)
+        self.assertGreater(result.game_seconds, 0.0)
 
     def test_broken_map_does_not_end_the_hunt(self) -> None:
         config = EngineWorkerConfig(custom_command=[sys.executable, "-c", "raise SystemExit(3)"], engine_binary=self.dir / "engine.py")

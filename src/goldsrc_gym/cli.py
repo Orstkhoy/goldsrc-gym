@@ -18,16 +18,18 @@ import time
 import webbrowser
 import numpy as np
 
-from goldsrc_gym.agents import mail
+from goldsrc_gym.agents import mail, replies
 from goldsrc_gym.agents.bug_hunt import HuntResult, hunt, single_player_maps
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
+from goldsrc_gym.agents.exam import run_exam
 from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_player
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
 from goldsrc_gym.envs.atlas import Atlas
-from goldsrc_gym.envs.bug_lab import REPLAYS, BugLab
+from goldsrc_gym.envs.bug_lab import REPLAYS, times_it_happens
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
+from goldsrc_gym.envs.exam_engine import build_exam_engine
 from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
@@ -243,6 +245,38 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
     return 0
 
 
+def _trained_player(path: str) -> Callable[[int], Chooser] | None:
+    if not is_torch_available():
+        print('[ERROR] --policy needs PyTorch: pip install "goldsrc-gym[rl]"', file=sys.stderr)
+        return None
+    from goldsrc_gym.agents import campaign_ppo as ppo
+
+    trained = ppo.load_policy(pathlib.Path(path))
+    return lambda seed: ppo.policy_player(trained, seed)
+
+
+def _cmd_exam(args: argparse.Namespace) -> int:
+    """Put fixed bugs back into a private engine build and count how many the bots find again."""
+    policy = None
+    if args.policy:
+        policy = _trained_player(args.policy)
+        if policy is None:
+            return 1
+    folder = _default_cache_root() / "exam"
+    say = lambda text: print(text, flush=True)  # noqa: E731
+    try:
+        worker, commit = build_exam_engine(pathlib.Path(args.engine_src), folder, say)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    result = run_exam(
+        EngineWorkerConfig(engine_binary=worker, game_dir=pathlib.Path(args.game_dir)), folder, engine=commit,
+        rounds=args.rounds, workers=args.workers, seed=args.seed, policy=policy, judged=BugStore(), say=say,
+    )
+    print("\n".join(result.lines()))
+    return 0 if result.valid else 1
+
+
 def _cmd_hunt(args: argparse.Namespace) -> int:
     game_dir = pathlib.Path(args.game_dir)
     maps = [m.strip() for m in args.maps.split(",")] if args.maps else single_player_maps(game_dir)
@@ -253,19 +287,16 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
     config = EngineWorkerConfig(engine_binary=pathlib.Path(args.engine_bin), game_dir=game_dir)
     policy = None
     if args.policy:
-        if not is_torch_available():
-            print('[ERROR] --policy needs PyTorch: pip install "goldsrc-gym[rl]"', file=sys.stderr)
+        policy = _trained_player(args.policy)
+        if policy is None:
             return 1
-        from goldsrc_gym.agents import campaign_ppo as ppo
-
-        trained = ppo.load_policy(pathlib.Path(args.policy))
-        policy = lambda seed: ppo.policy_player(trained, seed)  # noqa: E731
     live = LiveRun([], map=maps[0], kind="hunt", records_maps=True)
     print(f"[HUNT] {len(maps)} maps, {args.workers} engines, {args.minutes:g} minutes. Bugs go to {store.folder}", flush=True)
     try:
         result = hunt(
             config, maps, store, seconds=args.minutes * 60, workers=args.workers, seed=args.seed,
             policy=policy, live=live, atlas=Atlas(), say=lambda text: print(text, flush=True),
+            on_new_bug=lambda bug: _send_mail(lambda settings: mail.bug_mail(settings, bug)),
         )
     finally:
         live.close()
@@ -274,34 +305,60 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
         f"{result.alarms} alarms: {len(result.new_bugs)} new bugs, {result.known_again} known bugs seen again, "
         f"{len(result.discarded)} thrown away, {len(result.failed_maps)} maps failed"
     )
-    _mail_new_bugs(store, result)
+    _mail_summary(store, result)
     return 0
 
 
-def _mail_new_bugs(store: BugStore, result: HuntResult) -> None:
-    """Mail the new bugs if the user has set it up. A mail problem never spoils a hunt."""
+def _send_mail(write: Callable[[mail.MailSettings], EmailMessage]) -> None:
+    """Send a mail if the user has set it up. A mail problem never spoils a hunt."""
     settings, password = mail.load_settings(), mail.load_password()
-    bugs = [b for bug_id in dict.fromkeys(result.new_bugs) if (b := store.get(bug_id)) is not None]
-    if settings is None or password is None or not bugs:
+    if settings is None or password is None:
         return
-    message = mail.bug_mail(settings, bugs, maps_played=result.maps_played, hours=result.game_seconds / 3600)
+    message = write(settings)
     try:
         mail.send(message, settings, password)
-        print("[MAIL] Report sent")
+        print(f"[MAIL] Sent: {message['Subject']}", flush=True)
     except (OSError, smtplib.SMTPException) as exc:
-        print(f"[MAIL] Not sent: {type(exc).__name__}. The bugs are in the inbox. Try `goldsrc-gym mail setup` again.")
+        print(
+            f"[MAIL] Not sent: {type(exc).__name__}. The bugs are in the inbox. Try `goldsrc-gym mail setup` again.", flush=True
+        )
+
+
+def _mail_summary(store: BugStore, result: HuntResult) -> None:
+    bugs = [b for bug_id in dict.fromkeys(result.new_bugs) if (b := store.get(bug_id)) is not None]
+    _send_mail(
+        lambda settings: mail.summary_mail(
+            settings, bugs, maps_played=result.maps_played, hours=result.game_seconds / 3600,
+            known_again=result.known_again, thrown_away=len(result.discarded),
+        )
+    )
 
 
 def _cmd_mail(action: str, address: str | None) -> int:
     if action == "off":
         mail.forget_password()
         mail.settings_path().unlink(missing_ok=True)
+        mail.reply_key_path().unlink(missing_ok=True)
         print("[MAIL] Switched off. The stored password is deleted.")
         return 0
     if action == "status":
         settings = mail.load_settings()
         ready = settings is not None and mail.load_password() is not None
         print(f"[MAIL] {'On, reports go to ' + settings.address if ready and settings else 'Off'}")
+        return 0
+    if action == "replies":
+        settings, stored = mail.load_settings(), mail.load_password()
+        if settings is None or stored is None:
+            print("[ERROR] Set up mail first: goldsrc-gym mail setup you@gmail.com", file=sys.stderr)
+            return 1
+        key = mail.load_reply_key(create=True)
+        assert key is not None
+        reader = replies.ReplyReader(settings, stored, key, BugStore(), mail.settings_path().with_name("mail-replies-seen.json"))
+        print("[MAIL] Waiting for replies to the bots' mails (Ctrl+C to stop). The mailbox is only read, never changed", flush=True)
+        try:
+            replies.listen(reader, threading.Event(), say=lambda text: print(text, flush=True))
+        except KeyboardInterrupt:
+            reader.close()
         return 0
     if not address:
         print("[ERROR] Give your Gmail address: goldsrc-gym mail setup you@gmail.com", file=sys.stderr)
@@ -314,11 +371,8 @@ def _cmd_mail(action: str, address: str | None) -> int:
     print("This needs a Google app password, not your normal password.")
     print("Create one at https://myaccount.google.com/apppasswords (2-Step Verification must be on).")
     password = getpass.getpass("App password (stays invisible while you type): ").strip()
-    test = mail.bug_mail(settings, [], maps_played=0, hours=0.0)
-    test.replace_header("Subject", "Debug bots: mail works")
-    test.set_content("From now on you get one mail after each hunt that proves new bugs.\n")
     try:
-        mail.send(test, settings, password)
+        mail.send(mail.setup_mail(settings), settings, password)
         mail.store_password(password)
         mail.save_settings(settings)
     except smtplib.SMTPAuthenticationError:
@@ -336,15 +390,8 @@ def _cmd_check_bugs(args: argparse.Namespace) -> int:
     store = BugStore(pathlib.Path(args.bugs_dir) if args.bugs_dir else None)
     failures = 0
     for report in store.all():
-        config = EngineWorkerConfig(
-            engine_binary=pathlib.Path(args.engine_bin), game_dir=pathlib.Path(args.game_dir), initial_map=report.start_map
-        )
-        pool = EngineWorkerPool(REPLAYS, config)
-        try:
-            hits = BugLab(pool).replay([report.trace] * REPLAYS, report.rule)
-        finally:
-            pool.close()
-        count = sum(h is not None and report.same_bug(h.rule, h.map, h.at) for h in hits)
+        config = EngineWorkerConfig(engine_binary=pathlib.Path(args.engine_bin), game_dir=pathlib.Path(args.game_dir))
+        count = times_it_happens(config, report)
         failures += count != REPLAYS
         print(f"[CHECK] {report.id}: happened in {count} of {REPLAYS} replays", flush=True)
     print(f"[CHECK] {failures} of the stored bugs did not happen every time")
@@ -561,8 +608,16 @@ def main(argv: list[str] | None = None) -> int:
     p_hunt.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
     p_hunt.add_argument("--seed", type=int, default=0)
 
-    p_mail = sub.add_parser("mail", help="Get one mail after each hunt that proves new bugs")
-    p_mail.add_argument("action", choices=["setup", "status", "off"])
+    p_exam = sub.add_parser("exam", help="Put fixed bugs back into a private engine build and score the debug bots")
+    p_exam.add_argument("--engine-src", required=True, help="Your goldsrc-reborn folder. It is only read")
+    p_exam.add_argument("--game-dir", required=True, help="Your Half-Life folder")
+    p_exam.add_argument("--rounds", type=int, default=3, help="How often each map is played per bug")
+    p_exam.add_argument("--workers", type=int, default=16)
+    p_exam.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
+    p_exam.add_argument("--seed", type=int, default=0)
+
+    p_mail = sub.add_parser("mail", help="Get a mail for every new bug, and a summary when a hunt ends")
+    p_mail.add_argument("action", choices=["setup", "status", "off", "replies"])
     p_mail.add_argument("address", nargs="?", help="Your own Gmail address. Reports only ever go there")
 
     p_panel = sub.add_parser("panel", help="Open the control panel for a running campaign training")
@@ -609,6 +664,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_campaign(args)
     if args.command == "panel":
         return _cmd_panel(args)
+    if args.command == "exam":
+        return _cmd_exam(args)
     if args.command == "hunt":
         return _cmd_hunt(args)
     if args.command == "mail":
