@@ -76,15 +76,23 @@ class BugLab:
         self.engine_build = engine_build
         self.shorten_s = float(shorten_s)
 
-    def replay(self, traces: Sequence[Sequence[ActionCmd]], rule: str) -> list[Hit | None]:
-        """Replay each trace from a fresh start and return where `rule` raised the alarm."""
+    def replay(
+        self, traces: Sequence[Sequence[ActionCmd]], rule: str, wanted: Callable[[Hit], bool] = lambda _hit: True
+    ) -> list[Hit | None]:
+        """
+        Replay each trace from a fresh start and return the first alarm of `rule` that is `wanted`.
+
+        One recording can contain several alarms, such as a player who is stuck for a moment before the real bug.
+        """
         hits: list[Hit | None] = []
         n = self.pool.num_envs
         for start in range(0, len(traces), n):
-            hits += self._replay_batch(traces[start : start + n], rule)
+            hits += self._replay_batch(traces[start : start + n], rule, wanted)
         return hits
 
-    def _replay_batch(self, traces: Sequence[Sequence[ActionCmd]], rule: str) -> list[Hit | None]:
+    def _replay_batch(
+        self, traces: Sequence[Sequence[ActionCmd]], rule: str, wanted: Callable[[Hit], bool]
+    ) -> list[Hit | None]:
         self.pool.reset()
         hits: list[Hit | None] = [None] * len(traces)
         suites = [BugWatchdogSuite() for _ in traces]
@@ -93,20 +101,23 @@ class BugLab:
             obs = worker.shm.buffer.read_observation(copy_arrays=False)
             tel = worker.shm.buffer.read_oracle_telemetry()
             for f in suites[i].evaluate(obs, tel, traces[i][step], 0):
-                if f.rule_id == rule:
-                    hits[i] = Hit(rule, f.map_stem, f.origin_g, step)
-            return hits[i] is not None
+                hit = Hit(f.rule_id, f.map_stem, f.origin_g, step)
+                if f.rule_id == rule and wanted(hit):
+                    hits[i] = hit
+                    return True
+            return False
 
         padded = [*traces, *[None] * (self.pool.num_envs - len(traces))]
         _, outcomes = self.pool.replay(padded, on_step=look)
         for i, outcome in enumerate(outcomes[: len(traces)]):
             if outcome.crash is not None and rule == CRASH:
-                hits[i] = Hit(CRASH, outcome.crash.map_stem, outcome.crash.origin_g, outcome.steps)
+                hit = Hit(CRASH, outcome.crash.map_stem, outcome.crash.origin_g, outcome.steps)
+                hits[i] = hit if wanted(hit) else None
         return hits
 
     def _confirmed(self, trace: Sequence[ActionCmd], expected: Hit) -> tuple[int, Hit | None]:
         """How many of `REPLAYS` fresh replays hit the same spot, and the first of those hits."""
-        hits = [h for h in self.replay([trace] * REPLAYS, expected.rule) if h is not None and h.same_as(expected)]
+        hits = [h for h in self.replay([trace] * REPLAYS, expected.rule, expected.same_as) if h is not None]
         return len(hits), hits[0] if hits else None
 
     def try_to_escape(self, trace: Sequence[ActionCmd]) -> tuple[int, int, int]:
@@ -165,8 +176,8 @@ class BugLab:
                 batch = tries[first : first + self.pool.num_envs]
                 good = [
                     t[: h.step + 1]
-                    for t, h in zip(batch, self.replay(batch, expected.rule))
-                    if h is not None and h.same_as(expected)
+                    for t, h in zip(batch, self.replay(batch, expected.rule, expected.same_as))
+                    if h is not None
                 ]
                 if good:
                     better = min(good, key=lambda t: (len(t), actions_that_matter(t)))
@@ -236,7 +247,7 @@ def times_it_happens(config: EngineWorkerConfig, report: BugReport) -> int:
     """In how many of `REPLAYS` fresh replays a stored bug happens on the engine in `config`."""
     pool = EngineWorkerPool(REPLAYS, replace(config, initial_map=report.start_map))
     try:
-        hits = BugLab(pool).replay([report.trace] * REPLAYS, report.rule)
+        hits = BugLab(pool).replay([report.trace] * REPLAYS, report.rule, lambda h: report.same_bug(h.rule, h.map, h.at))
     finally:
         pool.close()
-    return sum(h is not None and report.same_bug(h.rule, h.map, h.at) for h in hits)
+    return sum(h is not None for h in hits)

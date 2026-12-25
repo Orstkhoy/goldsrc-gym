@@ -131,6 +131,13 @@ class TestBugLab(WithFaultyEngine):
         result = self._examine([action(1.0)] * 12, STUCK, (0.0, 900.0))
         self.assertIn("only 0 of 3", str(result))
 
+    def test_earlier_harmless_alarm_does_not_hide_the_real_bug(self) -> None:
+        brief = [*[action(yaw=45.0)] * 2, *[action(1.0)] * 10, *[action()] * 7]  # stuck for a moment at (0, 320)
+        result = self._examine([*brief, *[action(yaw=-45.0)] * 2, *[action(1.0)] * 11, action()], STUCK, (320.0, 320.0))
+        assert isinstance(result, BugReport), result
+        self.assertGreaterEqual(result.at[0], 256.0)
+        self.assertEqual(result.severity, "The player cannot continue")
+
     def test_crash_is_proven_and_shortened(self) -> None:
         result = self._examine([action(side=1.0), action(side=-1.0), *[action(-1.0)] * 10], CRASH, (-288.0, 0.0))
         assert isinstance(result, BugReport)

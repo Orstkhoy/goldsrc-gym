@@ -199,7 +199,7 @@ OLD_BUGS = (
     OldBug(
         39,
         "The campaign starts with all weapons",
-        ("c0a0e",),
+        ("c0a0",),  # reported on c0a0e, where a player who starts there directly falls out of the world
         (
             Edit(
                 _MAP_LOAD,
