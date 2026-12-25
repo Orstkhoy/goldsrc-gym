@@ -124,15 +124,16 @@ class BugWatchdogSuite:
 
         jump_key = bool(last_cmd.button_mask & int(ButtonMask.JUMP))
         self._ticks_since_jump_key = 0 if jump_key else self._ticks_since_jump_key + last_cmd.step_ticks
-        if telemetry.platform_drift_speed_ups > self.thresholds.max_platform_drift_ups:
-            # Three different causes, so one of them never hides another
-            if not obs.locomotion_flags & int(LocomotionFlags.ON_GROUND):
-                rule, summary = "L1_PLATFORM_JUMP", "A jumping player lost the speed of the moving platform"
-            elif self._ticks_since_jump_key <= self.thresholds.jump_key_ticks:
+        # Three rules for three different causes, so one of them never hides another
+        slide, lost = telemetry.platform_drift_speed_ups, telemetry.platform_jump_loss_ups
+        if slide > self.thresholds.max_platform_drift_ups:
+            if self._ticks_since_jump_key <= self.thresholds.jump_key_ticks:
                 rule, summary = "L1_PLATFORM_SLIP_JUMP_KEY", "Player slid on a moving platform while the jump key was held"
             else:
                 rule, summary = "L1_PLATFORM_SLIP", "Player slid on a moving platform without walking"
-            emit(rule, 1, "high", summary, drift_ups=round(telemetry.platform_drift_speed_ups, 2))
+            emit(rule, 1, "high", summary, drift_ups=round(slide, 2))
+        if lost > self.thresholds.max_platform_drift_ups:
+            emit("L1_PLATFORM_JUMP", 1, "high", "A jumping player lost the speed of the moving platform", lost_ups=round(lost, 2))
 
         if telemetry.use_attempt_no_effect_streak >= self.thresholds.max_unresponsive_use_streak:
             emit(

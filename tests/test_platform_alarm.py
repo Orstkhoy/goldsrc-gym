@@ -64,9 +64,10 @@ class TestAlarm(unittest.TestCase):
         self.buffer = SharedMemorySlotBuffer()
         self.suite = BugWatchdogSuite(enable_layer2=False)
 
-    def _rules(self, slide: float, cmd: ActionCmd = WAIT, *, ground: bool = True) -> list[str]:
+    def _rules(self, slide: float, cmd: ActionCmd = WAIT, *, lost: float = 0.0, ground: bool = True) -> list[str]:
         self.buffer.slot.map_stem = b"c0a0"
         self.buffer.slot.platform_drift_speed_ups = slide
+        self.buffer.slot.platform_jump_loss_ups = lost
         self.buffer.slot.locomotion_flags = int(LocomotionFlags.ON_GROUND) if ground else 0
         found = self.suite.evaluate(self.buffer.read_observation(), self.buffer.read_oracle_telemetry(), cmd, 0)
         return [f.rule_id for f in found]
@@ -75,7 +76,7 @@ class TestAlarm(unittest.TestCase):
         for cmd in (WAIT, HOLD_JUMP, ActionCmd(forward_move=1.0)):
             self.assertEqual(self._rules(0.0, cmd), [])
             self.assertEqual(self._rules(17.0, cmd), [], "the most a healthy engine ever showed")
-            self.assertEqual(self._rules(17.0, cmd, ground=False), [])
+            self.assertEqual(self._rules(0.0, cmd, lost=17.0), [])
 
     def test_slide_is_noticed_also_while_walking(self) -> None:
         self.assertEqual(self._rules(120.0, ActionCmd(forward_move=1.0, step_ticks=8)), [SLIP])
@@ -88,8 +89,11 @@ class TestAlarm(unittest.TestCase):
         self.assertEqual([self._rules(120.0) for _ in range(4)], [[]] * 4, "the measurement still contains the held key")
         self.assertEqual(self._rules(120.0), [SLIP], "and does not hide a slide without it")
 
-    def test_lost_speed_in_the_air_gets_its_own_alarm(self) -> None:
-        self.assertEqual(self._rules(200.0, HOLD_JUMP, ground=False), [JUMP])
+    def test_lost_speed_in_a_jump_gets_its_own_alarm(self) -> None:
+        self.assertEqual(self._rules(0.0, HOLD_JUMP, lost=200.0, ground=False), [JUMP])
+
+    def test_slide_that_ends_in_the_air_is_still_a_slide(self) -> None:
+        self.assertEqual(self._rules(149.0, HOLD_JUMP, ground=False), [JUMP_KEY], "seen on the real c0a0c")
 
 
 class TestReports(unittest.TestCase):
