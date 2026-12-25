@@ -27,6 +27,10 @@ TITLES = {
     "L1_PLATFORM_SLIP": "Player slides on a moving platform",
     "L1_PLATFORM_SLIP_JUMP_KEY": "Player slides on a moving platform while the jump key is held",
     "L1_PLATFORM_JUMP": "Jumping on a moving platform throws the player off",
+    "L1_CRATE_STUCK": "Crate cannot be moved",
+    "L1_BROKEN_BUT_THERE": "Broken crate or glass is still there",
+    "L1_BROKE_WRONGLY": "Unbreakable glass breaks",
+    "L1_DID_NOT_BREAK": "Crate or glass does not break",
 }
 # How far apart two alarms on a moving platform may be and still have the same cause. The jump rules can fire wherever
 # the platform is at that moment. A slide without the jump key belongs to a place on the route, such as a barrier.
