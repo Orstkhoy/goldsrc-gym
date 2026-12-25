@@ -41,8 +41,9 @@ def asks_for_letter(text: str) -> bool:
 def answer(mind: Mind, question: str, facts: str, before: Sequence[tuple[str, str]] = ()) -> str:
     """`before` are the last questions and answers. Raises `MindError` if he has no answer."""
     talk = "".join(f"\nFriend: {q}\nYou: {a}" for q, a in list(before)[-SAID_BEFORE:])
-    text = f"The facts:\n{facts}\n" + (f"\nWhat you two said before:{talk}\n" if talk else "") + f"\nYour friend says now: {question}\n(\"I\" and \"me\" in these words are your friend. You are Aerzu, and you answer.)"
-    said = clean(mind.write(WHO, text, max_tokens=220, temperature=0.5)).replace("Aerzu", NAME)
+    # His knowledge stands apart from the question, or a small model mixes up who is "I" and who is "you"
+    knows = f"{WHO}\n\nThe facts, told by you, so \"I\" is you:\n{facts}" + (f"\n\nWhat you two said before:{talk}" if talk else "")
+    said = clean(mind.write(knows, question, max_tokens=220, temperature=0.5)).replace("Aerzu", NAME)
     if said.lower().startswith(("you: ", f"{NAME.lower()}: ")):
         said = said.split(": ", 1)[1]
     if not said:

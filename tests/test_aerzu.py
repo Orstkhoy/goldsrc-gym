@@ -388,7 +388,7 @@ class TestOneBrain(Folder):
         engine.write_text(FLAT_WORLD, encoding="utf-8")
         hall = "Hi,\nI ran through a big empty hall and there was nobody in it. I liked the echo very much."
         fake = self.model(
-            lambda system, _u: f"Subject: Hall\n{hall}" if system == letters.TASK else "You: I am Aerzu \u2014 it is me!" if system == talk.WHO else '{"thought": "So much space!", "want": "way_back"}'
+            lambda system, _u: f"Subject: Hall\n{hall}" if system == letters.TASK else "You: I am Aerzu \u2014 it is me!" if system.startswith(talk.WHO) else '{"thought": "So much space!", "want": "way_back"}'
         )
         posted: list[tuple[str, str, str]] = []
         said: list[str] = []
@@ -408,7 +408,7 @@ class TestOneBrain(Folder):
         while time.monotonic() < end and not (life.talk and life.talk[-1]["he"] and any("Who are you?" in u for s, u in fake.heard if s == SELF)):
             time.sleep(0.05)
         self.assertEqual([(t["you"], t["he"]) for t in life.talk][:1], [("Who are you?", f"I am {letters.NAME}, it is me!")])
-        question = next(u for s, u in fake.heard if s == talk.WHO)
+        question = next(s for s, u in fake.heard if s.startswith(talk.WHO))
         self.assertIn("Right now I am on the map c1a0", question)
         self.assertIn("Somebody who likes crates.", question)
         self.assertIn("I can send emails, but only to my friend.", question)
