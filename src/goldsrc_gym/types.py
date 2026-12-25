@@ -142,6 +142,8 @@ class OracleTelemetry:
     active_dropped_weapon_models: int = 0
     unexpected_vanished_weapons: int = 0
     premature_culled_corpses: int = 0
+    interaction_count: int = 0
+    items_taken_count: int = 0
 
 
 @dataclass(slots=True)

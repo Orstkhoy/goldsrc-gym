@@ -12,6 +12,7 @@ import numpy as np
 
 from goldsrc_gym import EngineWorkerConfig, EngineWorkerPool
 from goldsrc_gym.agents import is_torch_available
+from goldsrc_gym.agents.players import play, random_player
 from goldsrc_gym.envs.campaign_env import (
     ACTION_SIZES,
     CampaignEnv,
@@ -139,11 +140,11 @@ class TestCampaignEnv(unittest.TestCase):
         from goldsrc_gym.agents import campaign_ppo as ppo
 
         env = self._env(num_envs=4, episode_steps=40)
-        before = np.mean([e.cells for e in ppo.play(env, ppo.random_player(0), rounds=2)])
+        before = np.mean([e.cells for e in play(env, random_player(0), rounds=2)])
         policy = ppo.train_campaign(env, ppo.CampaignPpoConfig(total_steps=9600, rollout=40, minibatches=4, lr=1e-3))
         with tempfile.TemporaryDirectory() as tmp:
             loaded = ppo.load_policy(ppo.save_policy(policy, pathlib.Path(tmp) / "p.pt"))
-        after = np.mean([e.cells for e in ppo.play(env, ppo.policy_player(loaded, 1), rounds=2)])
+        after = np.mean([e.cells for e in play(env, ppo.policy_player(loaded, 1), rounds=2)])
         self.assertGreater(after, before * 1.3)
 
     def test_action_table_matches_the_policy_sizes(self) -> None:

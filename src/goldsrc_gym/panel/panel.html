@@ -11,7 +11,7 @@
   --text: #191919; --muted: #666666;
   --accent: #257de0; --accent-soft: #cce3fd; --wall: #8b8b88;
   --brush: #257de0; --person: #f47230;
-  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
+  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d; --bad-text: #b32425; --warn-text: #8a5a00;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -19,10 +19,10 @@
     --page: #111111; --surface: #191919; --sunken: #232323; --line: #333333;
     --text: #efefef; --muted: #9c9c9c;
     --accent: #338ced; --accent-soft: #0f3057; --wall: #7d7d7a;
-    --brush: #338ced; --person: #e76624;
+    --brush: #338ced; --person: #e76624; --bad-text: #ff8a8a; --warn-text: #fbb315;
   }
 }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
 body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
 main { max-width: 1500px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
 h1 { font-size: 18px; margin: 0; } h2 { font-size: 14px; margin: 0; }
@@ -42,10 +42,29 @@ button:hover:not(:disabled) { border-color: var(--accent); } button:disabled { o
 .progress i { display: block; height: 100%; background: var(--accent); }
 .wide { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 10px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; } .bar .grow { flex: 1; }
+select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; max-width: 100%; }
+.small { padding: 6px 10px; min-width: 36px; } #plan { cursor: grab; touch-action: none; } #plan:active { cursor: grabbing; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; max-height: 620px; overflow: auto; padding: 2px; }
+.gallery button { display: grid; gap: 6px; padding: 8px; text-align: left; } .gallery canvas { width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; background: var(--sunken); }
+.live-mark { color: var(--good); font-weight: 700; } .key.bugs i { border-radius: 50%; }
 .map { display: flex; flex-direction: column; } .stage { position: relative; flex: 1; min-height: 440px; }
 #plan { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; background: var(--sunken); }
 #curve { width: 100%; height: 230px; display: block; }
 .side { display: grid; gap: 16px; align-content: start; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.tabs button { border-radius: 999px; padding: 4px 14px; } .tabs button[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.bug { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 20px; padding: 16px 0; border-top: 1px solid var(--line); }
+.bug:first-child { border-top: 0; } .bug h3 { font-size: 15px; margin: 0; } .bug p { margin: 4px 0 0; }
+.title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; border: 1px solid currentColor; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+.badge.blocker { color: var(--bad-text); } .badge.problem { color: var(--warn-text); }
+.chip { background: var(--sunken); border-radius: 6px; padding: 1px 8px; font: 12px/1.6 ui-monospace, monospace; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; justify-content: end; }
+.actions .main { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.meter { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--sunken); vertical-align: middle; margin: 0 8px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); }
+pre { white-space: pre-wrap; background: var(--sunken); padding: 10px; border-radius: 8px; margin: 6px 0 0; font: 12px/1.5 ui-monospace, monospace; }
+@media (max-width: 700px) { .bug { grid-template-columns: minmax(0, 1fr); } .actions { justify-content: start; } }
 .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
 .engine { text-align: left; padding: 10px; border-radius: 12px; display: grid; gap: 8px; }
 .engine[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -70,17 +89,32 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
     <button id="stop" disabled>Stop and save</button>
   </header>
   <section class="tiles" aria-label="Summary">
-    <div class="panel tile"><span class="muted">Training progress</span><b class="num" id="t-steps">0</b><span class="muted" id="t-total"></span><div class="progress"><i id="bar" style="width:0"></i></div></div>
+    <div class="panel tile"><span class="muted" id="t-steps-label">Training progress</span><b class="num" id="t-steps">0</b><span class="muted" id="t-total"></span><div class="progress"><i id="bar" style="width:0"></i></div></div>
     <div class="panel tile"><span class="muted">Places per episode</span><b class="num" id="t-places">0</b><span class="muted" id="t-compare"></span></div>
-    <div class="panel tile"><span class="muted">Speed</span><b class="num" id="t-speed">0</b><span class="muted">decisions per second</span></div>
+    <div class="panel tile" id="speed-tile"><span class="muted">Speed</span><b class="num" id="t-speed">0</b><span class="muted">decisions per second</span></div>
     <div class="panel tile"><span class="muted">Engines running</span><b class="num" id="t-engines">0</b><span class="muted" id="t-crashes"></span></div>
-    <div class="panel tile"><span class="muted">Bugs noticed</span><b class="num" id="t-bugs">0</b><span class="muted">different kinds per map</span></div>
+    <div class="panel tile"><span class="muted">Proven bugs</span><b class="num" id="t-bugs">0</b><span class="muted" id="t-bugs-note">in the inbox</span></div>
+  </section>
+  <section class="panel" id="inbox-panel" hidden>
+    <div class="head"><h2>Bug inbox</h2><span class="muted" id="trust"></span></div>
+    <div class="tabs" role="tablist" aria-label="Bugs by verdict" id="tabs"></div>
+    <div id="inbox" role="tabpanel"></div>
   </section>
   <section class="wide">
     <div class="panel map">
-      <div class="head"><h2 id="plan-title">Floor plan</h2><span class="muted"><span class="key" style="--c:var(--wall)"><i></i>walls seen</span><span class="key" style="--c:var(--accent-soft)"><i></i>places visited</span></span></div>
-      <div class="stage"><canvas id="plan" role="img" aria-label="Floor plan with the position of every engine"></canvas></div>
-      <p class="muted" style="margin:8px 0 0">Drawn from what the agents have seen since this panel started. All floors are drawn on top of each other. Click a number to follow that engine.</p>
+      <div class="head"><h2 id="plan-title">Maps</h2><span class="muted"><span class="key" style="--c:var(--wall)"><i></i>walls seen</span><span class="key" style="--c:var(--accent-soft)"><i></i>places visited</span><span class="key bugs" style="--c:var(--bad)"><i></i>proven bug</span></span></div>
+      <div class="bar">
+        <button class="small" id="map-prev" aria-label="Previous map">&#9664;</button>
+        <select id="map-pick" aria-label="Map"></select>
+        <button class="small" id="map-next" aria-label="Next map">&#9654;</button>
+        <select id="floor-pick" aria-label="Floor"></select>
+        <span class="grow"></span>
+        <button class="small" id="zoom-out" aria-label="Zoom out">&minus;</button><button class="small" id="zoom-in" aria-label="Zoom in">+</button><button class="small" id="zoom-fit">Fit</button>
+        <button class="small" id="gallery-toggle" aria-pressed="false">All maps</button>
+      </div>
+      <div class="stage" id="stage"><canvas id="plan" role="img" aria-label="Floor plan of the chosen map"></canvas></div>
+      <div class="gallery" id="gallery" hidden></div>
+      <p class="muted" style="margin:8px 0 0" id="plan-note"></p>
     </div>
     <div class="side">
       <div class="panel">
@@ -88,7 +122,7 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
         <canvas id="big" width="32" height="18" style="image-rendering:pixelated" role="img" aria-label="What the selected engine sees"></canvas>
         <dl class="facts num" id="facts"></dl>
       </div>
-      <div class="panel">
+      <div class="panel" id="curve-panel">
         <div class="head"><h2>Is it learning?</h2><span class="muted">places visited per episode</span></div>
         <canvas id="curve" role="img" aria-label="Places visited per episode over training"></canvas>
         <details><summary>Show as table</summary><div style="max-height:200px;overflow:auto"><table class="num" id="table"></table></div></details>
@@ -96,7 +130,6 @@ table { border-collapse: collapse; } td, th { text-align: right; padding: 2px 12
     </div>
   </section>
   <section><div class="head"><h2>Engines</h2><span class="muted">Bright is near, dark is far</span></div><div class="engines" id="engines"></div></section>
-  <section class="panel" id="bugs-panel" hidden><h2 style="margin-bottom:8px">Engine bugs noticed in this run</h2><ul id="bugs"></ul></section>
 </main>
 <div id="tip"></div>
 <script>
@@ -105,9 +138,9 @@ const $ = id => document.getElementById(id);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const fmt = n => Math.round(n).toLocaleString("en-US");
 let state = null, selected = 0, plan = {walls: [], visited: []}, planMap = "", hits = [], hover = -1;
+let maps = [], follow = true, floor = "all", view = null, box = null; // view: {scale, x, y} after zooming, otherwise the plan fits
 
-const NAMES = {starting: "Starting", "random baseline": "Measuring random input", "scripted baseline": "Measuring the scripted explorer", training: "Training", "final test": "Final test", paused: "Paused", finished: "Finished"};
-const RULES = {L1_HULL_ALL_SOLID: "Player stuck in solid geometry", L1_ENGINE_WORKER_CRASH: "Engine crashed or froze", L1_NAN_OR_INF: "Invalid numbers in the player state"};
+const NAMES = {starting: "Starting", "random baseline": "Measuring random input", "scripted baseline": "Measuring the scripted explorer", training: "Training", "final test": "Final test", paused: "Paused", finished: "Finished", hunting: "Hunting for bugs", "lab: checking": "Lab: checking an alarm", "lab: trying to escape": "Lab: trying to get free", "lab: shortening": "Lab: shortening the recording", "lab: checking the short version": "Lab: checking the short recording"};
 
 function describe(a) {
   const out = [];
@@ -143,36 +176,84 @@ function fit(canvas) {
   const ctx = canvas.getContext("2d"); ctx.setTransform(s, 0, 0, s, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
   return [ctx, r.width, r.height];
 }
-function paintPlan() {
-  const [ctx, w, h] = fit($("plan")), here = state.live.map((e, i) => [e, i]).filter(([e]) => e.map === planMap);
-  hits = [];
+const FLOOR = 160;
+const floorsOf = p => [...new Set(p.visited.filter((_, i) => i % 3 === 2))].sort((a, b) => a - b);
+function cells(list, size, draw) { for (let i = 0; i < list.length; i += 3) if (floor === "all" || list[i + 2] === floor) draw(list[i] * size, list[i + 1] * size); }
+function bounds(p) {
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  const grow = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
-  for (let i = 0; i < plan.visited.length; i += 2) grow(plan.visited[i] * 32, plan.visited[i + 1] * 32);
-  for (const [e] of here) grow(e.x, e.y);
-  if (x1 < x0) return;
-  x0 -= 260; y0 -= 260; x1 += 260; y1 += 260;
-  const s = Math.min(w / (x1 - x0), h / (y1 - y0)), ox = (w - (x1 - x0) * s) / 2, oy = (h - (y1 - y0) * s) / 2;
-  const X = x => ox + (x - x0) * s, Y = y => h - oy - (y - y0) * s;
-  ctx.fillStyle = css("--accent-soft");
-  for (let i = 0; i < plan.visited.length; i += 2) ctx.fillRect(X(plan.visited[i] * 32), Y(plan.visited[i + 1] * 32 + 32), 32 * s + .5, 32 * s + .5);
-  ctx.fillStyle = css("--wall");
-  for (let i = 0; i < plan.walls.length; i += 2) ctx.fillRect(X(plan.walls[i] * 16), Y(plan.walls[i + 1] * 16 + 16), Math.max(1, 16 * s), Math.max(1, 16 * s));
-  const sel = state.live[selected];
+  for (const [list, size] of [[p.visited, 32], [p.walls, 16]]) for (let i = 0; i < list.length; i += 3) { const x = list[i] * size, y = list[i + 1] * size; x0 = Math.min(x0, x); x1 = Math.max(x1, x + size); y0 = Math.min(y0, y); y1 = Math.max(y1, y + size); }
+  return x1 < x0 ? null : {x0, y0, x1, y1};
+}
+function fitView(b, w, h, pad) { const scale = Math.min((w - pad) / (b.x1 - b.x0), (h - pad) / (b.y1 - b.y0)); return {scale, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2}; }
+function paintCells(ctx, p, X, Y, s, all) {
+  const old = floor; if (all) floor = "all";
+  ctx.fillStyle = css("--accent-soft"); cells(p.visited, 32, (x, y) => ctx.fillRect(X(x), Y(y + 32), 32 * s + .5, 32 * s + .5));
+  ctx.fillStyle = css("--wall"); cells(p.walls, 16, (x, y) => ctx.fillRect(X(x), Y(y + 16), Math.max(1, 16 * s + .3), Math.max(1, 16 * s + .3)));
+  floor = old;
+}
+function paintPlan() {
+  const [ctx, w, h] = fit($("plan")), live = state ? state.live : [];
+  hits = []; box = bounds(plan); if (!box) return;
+  const v = view || fitView(box, w, h, 40), s = v.scale, X = x => w / 2 + (x - v.x) * s, Y = y => h / 2 - (y - v.y) * s;
+  paintCells(ctx, plan, X, Y, s);
+  const onFloor = z => floor === "all" || Math.floor(z / FLOOR) === floor, sel = live[selected];
   if (sel && sel.map === planMap && sel.trail.length > 3) {
     ctx.strokeStyle = css("--accent"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath();
     for (let i = 0; i < sel.trail.length; i += 2) ctx[i ? "lineTo" : "moveTo"](X(sel.trail[i]), Y(sel.trail[i + 1]));
     ctx.stroke();
   }
-  here.sort((a, b) => (a[1] === selected) - (b[1] === selected));
+  for (const b of (bugData ? bugData.bugs : []).filter(b => b.map === planMap && b.verdict !== "false" && onFloor(b.at[2]))) {
+    const x = X(b.at[0]), y = Y(b.at[1]); ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fillStyle = css("--bad"); ctx.fill(); ctx.strokeStyle = css("--surface"); ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#ffffff"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("!", x, y + .5); hits.push([x, y, -1, `${b.title}. ${b.escape}`]);
+  }
+  const here = live.map((e, i) => [e, i]).filter(([e]) => e.map === planMap && onFloor(e.z)).sort((a, b) => (a[1] === selected) - (b[1] === selected));
   for (const [e, i] of here) {
     const x = X(e.x), y = Y(e.y), on = i === selected, a = -e.yaw * Math.PI / 180;
-    ctx.strokeStyle = on ? css("--accent") : css("--text"); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 17, y + Math.sin(a) * 17); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fillStyle = on ? css("--accent") : css("--text"); ctx.fill(); ctx.strokeStyle = css("--surface"); ctx.stroke();
-    ctx.fillStyle = on ? "#ffffff" : css("--surface"); ctx.font = "600 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(i + 1, x, y + .5);
-    hits.push([x, y, i]);
+    ctx.strokeStyle = on ? css("--accent") : css("--text"); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 16, y + Math.sin(a) * 16); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = on ? css("--accent") : css("--text"); ctx.fill(); ctx.strokeStyle = css("--surface"); ctx.stroke();
+    ctx.fillStyle = on ? "#ffffff" : css("--surface"); ctx.font = "600 10px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(i + 1, x, y + .5);
+    hits.push([x, y, i, `Engine ${i + 1}: ${describe(e.action)}`]);
   }
 }
+function showMap(name, live) {
+  if (name !== planMap) { planMap = name; plan = {walls: [], visited: []}; floor = "all"; view = null; loadPlan(); }
+  follow = live; drawMapBar();
+}
+function drawMapBar() {
+  const now = new Set((state ? state.live : []).map(e => e.map)), pick = $("map-pick"), info = maps.find(m => m.map === planMap);
+  const key = JSON.stringify([maps.map(m => m.map), [...now], follow, planMap]);
+  if (pick._key !== key) {
+    pick._key = key;
+    const live = el("option", "Follow the engine (live)"); live.value = ""; pick.replaceChildren(live, ...maps.map(m => { const o = el("option", m.map + (now.has(m.map) ? " \u25CF playing now" : "")); o.value = m.map; return o; }));
+    pick.value = follow ? "" : planMap;
+  }
+  const levels = floorsOf(plan), fkey = planMap + levels.join();
+  if ($("floor-pick")._key !== fkey) {
+    $("floor-pick")._key = fkey; const all = el("option", "All floors"); all.value = "all";
+    $("floor-pick").replaceChildren(all, ...levels.map((z, i) => { const o = el("option", `Level ${i + 1} (height ${z * FLOOR})`); o.value = z; return o; })); $("floor-pick").value = floor; $("floor-pick").hidden = levels.length < 2;
+  }
+  $("plan-title").textContent = planMap ? `Map ${planMap}` : "Maps";
+  const when = info && info.updated ? new Date(info.updated * 1000).toLocaleString() : "";
+  $("plan-note").textContent = `${maps.length} maps drawn so far, only from what the bots have seen. ${info ? `This one: ${fmt(info.places)} places, last new part on ${when}. ` : ""}Drag to move, Ctrl and mouse wheel to zoom, click a number to follow that engine.`;
+}
+async function loadMaps() { try { maps = (await (await fetch("/api/maps")).json()).filter(m => m.places > 0); drawMapBar(); } catch {} }
+function stepMap(by) { if (!maps.length) return; const i = maps.findIndex(m => m.map === planMap); showMap(maps[(i + by + maps.length) % maps.length].map, false); }
+function zoom(by, px, py) {
+  if (!box) return; const r = $("plan").getBoundingClientRect(), v = view || fitView(box, r.width, r.height, 40), base = fitView(box, r.width, r.height, 40).scale;
+  const scale = Math.min(Math.max(v.scale * by, base / 2), base * 40), dx = (px ?? r.width / 2) - r.width / 2, dy = (py ?? r.height / 2) - r.height / 2;
+  view = {scale, x: v.x + dx / v.scale - dx / scale, y: v.y - dy / v.scale + dy / scale}; paintPlan();
+}
+async function drawGallery() {
+  const box = $("gallery"); box.replaceChildren();
+  for (const m of maps) {
+    const b = document.createElement("button"), c = document.createElement("canvas"), line = el("span", undefined, "row"), name = el("b", m.map), n = (bugData ? bugData.bugs : []).filter(x => x.map === m.map && x.verdict !== "false").length;
+    line.append(name, el("span", fmt(m.places) + " places", "muted num")); b.append(c, line); if (n) b.append(el("span", `\u26D4 ${n} proven ${n === 1 ? "bug" : "bugs"}`, "badge blocker"));
+    b.onclick = () => { gallery(false); showMap(m.map, false); }; box.append(b);
+    try { const p = await (await fetch("/api/plan/" + encodeURIComponent(m.map))).json(), [ctx, w, h] = fit(c), e = bounds(p); if (e) { const v = fitView(e, w, h, 12); paintCells(ctx, p, x => w / 2 + (x - v.x) * v.scale, y => h / 2 - (y - v.y) * v.scale, v.scale, true); } } catch {}
+    if (box.hidden) return;
+  }
+}
+function gallery(on) { $("gallery").hidden = !on; $("stage").hidden = on; $("gallery-toggle").setAttribute("aria-pressed", on); $("gallery-toggle").textContent = on ? "Back to the map" : "All maps"; if (on) drawGallery(); }
 function paintCurve() {
   const [ctx, w, h] = fit($("curve")), run = state.run, pts = run.history || [], base = Object.entries(run.baselines || {});
   const L = 34, R = 12, T = 10, B = 22, top = Math.max(50, ...pts.map(p => p.cells), ...base.map(b => b[1])) * 1.1;
@@ -202,7 +283,7 @@ function cards(live, engines) {
   while (box.children.length > live.length) box.lastChild.remove();
   while (box.children.length < live.length) {
     const i = box.children.length, b = document.createElement("button");
-    b.className = "engine"; b.onclick = () => { selected = i; planMap = ""; draw(); };
+    b.className = "engine"; b.onclick = () => { selected = i; follow = true; draw(); };
     b.innerHTML = '<span class="row"><b></b><span class="state" style="font-weight:400"><span class="dot"></span><span></span></span></span><canvas width="32" height="18" style="image-rendering:pixelated"></canvas><span class="row num"><span></span><span class="muted"></span></span><span class="muted" style="min-height:2.9em"></span>';
     box.append(b);
   }
@@ -225,20 +306,26 @@ function draw() {
   $("t-steps").textContent = total ? Math.floor(100 * run.steps / total) + "%" : "0%"; $("t-total").textContent = `${fmt(run.steps)} of ${fmt(total)} decisions`; $("bar").style.width = (total ? 100 * run.steps / total : 0) + "%";
   $("t-places").textContent = last ? fmt(last.cells) : "..."; $("t-compare").textContent = base["random input"] ? `random input reaches ${fmt(base["random input"])}` : "average of the latest episodes";
   $("t-speed").textContent = last ? fmt(last.steps_per_s) : "..."; $("t-engines").textContent = state.live.length - engines.filter(e => e.disabled).length; $("t-crashes").textContent = crashes === 1 ? "1 crash, restarted" : crashes + " crashes";
-  $("t-bugs").textContent = (run.bugs || []).length; $("bugs-panel").hidden = !(run.bugs || []).length;
-  $("bugs").replaceChildren(...(run.bugs || []).map(b => { const li = document.createElement("li"); li.textContent = `${RULES[b.rule] || b.summary} on ${b.map} at ${b.at.join(", ")}`; return li; }));
+  const hunting = run.kind === "hunt";
+  $("curve-panel").hidden = $("speed-tile").hidden = hunting; $("stop").textContent = hunting ? "Stop" : "Stop and save"; $("t-steps-label").textContent = hunting ? "Maps played" : "Training progress";
+  if (hunting) {
+    $("t-steps").textContent = fmt(run.maps_played || 0); $("bar").style.width = Math.min(100, 100 * (run.maps_played || 0) / (run.maps_total || 1)) + "%";
+    $("t-total").textContent = `${fmt(run.maps_total || 0)} maps in the list, ${fmt((run.seconds_left || 0) / 60)} minutes left`;
+    const e = engines; $("t-places").textContent = e.length ? fmt(e.reduce((n, x) => n + x.places, 0) / e.length) : "..."; $("t-compare").textContent = "average of the engines right now";
+  }
   if (state.live.length) {
     selected = Math.min(selected, state.live.length - 1);
     const e = state.live[selected], info = engines[selected];
-    if (planMap !== e.map) { planMap = e.map; loadPlan(); }
-    $("plan-title").textContent = `Floor plan of ${planMap}`; $("sel-title").textContent = `Engine ${selected + 1}`;
+    if (follow) showMap(e.map, true); else drawMapBar();
+    $("sel-title").textContent = `Engine ${selected + 1}`;
     paintView($("big"), e); paintPlan(); cards(state.live, engines);
     facts([["Doing", describe(e.action)], ["State", condition(e, info)[1]], ["Places", info ? fmt(info.places) : "0"], ["Maps", info ? info.maps.join(", ") : e.map], ["Health", e.health], ["Speed", e.speed + " units per second"], ["Position", `${e.x}, ${e.y}, ${e.z}`]]);
   }
+  if (hunting) return;
   paintCurve();
   $("table").innerHTML = "<tr><th>Decisions</th><th>Places</th><th>Maps</th></tr>" + (run.history || []).map(p => `<tr><td>${fmt(p.steps)}</td><td>${fmt(p.cells)}</td><td>${p.maps.toFixed(2)}</td></tr>`).join("");
 }
-async function loadPlan() { try { const m = planMap, r = await fetch("/api/plan/" + encodeURIComponent(m)); const p = await r.json(); if (m === planMap) plan = p; } catch {} }
+async function loadPlan() { try { const m = planMap, r = await fetch("/api/plan/" + encodeURIComponent(m)); const p = await r.json(); if (m === planMap) { plan = p; drawMapBar(); paintPlan(); } } catch {} }
 async function poll() {
   try { state = await (await fetch("/api/state")).json(); draw(); }
   catch { $("status").textContent = "Panel server is not running"; $("dot").className = "dot bad"; $("pause").disabled = $("stop").disabled = true; }
@@ -246,11 +333,59 @@ async function poll() {
 }
 const control = action => fetch("/api/control/" + action, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}});
 $("pause").onclick = () => control(state.run.status === "paused" ? "resume" : "pause");
-$("stop").onclick = () => { if (confirm("Stop this training? What it has learned so far is saved.")) control("stop"); };
-$("plan").onclick = ev => { const r = ev.target.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, near = hits.map(([a, b, i]) => [Math.hypot(a - x, b - y), i]).sort((a, b) => a[0] - b[0])[0]; if (near && near[0] < 22) { selected = near[1]; draw(); } };
+$("stop").onclick = () => { if (confirm(state.run.kind === "hunt" ? "Stop this bug hunt? Bugs that are already in the inbox stay." : "Stop this training? What it has learned so far is saved.")) control("stop"); };
+let drag = null;
+const nearest = ev => { const r = $("plan").getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, n = hits.map(h => [Math.hypot(h[0] - x, h[1] - y), h]).sort((a, b) => a[0] - b[0])[0]; return n && n[0] < 18 ? n[1] : null; };
+$("plan").onpointerdown = ev => { drag = {x: ev.clientX, y: ev.clientY, moved: false}; $("plan").setPointerCapture(ev.pointerId); };
+$("plan").onpointermove = ev => {
+  if (drag && box) {
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    const r = $("plan").getBoundingClientRect(), v = view || fitView(box, r.width, r.height, 40); view = {scale: v.scale, x: v.x - dx / v.scale, y: v.y + dy / v.scale}; drag = {x: ev.clientX, y: ev.clientY, moved: true}; $("tip").style.display = "none"; paintPlan(); return;
+  }
+  const n = nearest(ev), t = $("tip"); t.style.display = n ? "block" : "none"; if (n) { t.textContent = n[3]; t.style.left = Math.min(ev.clientX + 12, innerWidth - 300) + "px"; t.style.top = ev.clientY + 14 + "px"; }
+};
+$("plan").onpointerup = ev => { const n = drag && !drag.moved ? nearest(ev) : null; drag = null; if (n && n[2] >= 0) { selected = n[2]; follow = true; draw(); } };
+$("plan").onpointerleave = () => $("tip").style.display = "none";
+$("plan").addEventListener("wheel", ev => { if (!ev.ctrlKey) return; ev.preventDefault(); const r = $("plan").getBoundingClientRect(); zoom(ev.deltaY < 0 ? 1.2 : 1 / 1.2, ev.clientX - r.left, ev.clientY - r.top); }, {passive: false});
+$("zoom-in").onclick = () => zoom(1.4); $("zoom-out").onclick = () => zoom(1 / 1.4); $("zoom-fit").onclick = () => { view = null; paintPlan(); };
+$("map-prev").onclick = () => stepMap(-1); $("map-next").onclick = () => stepMap(1); $("gallery-toggle").onclick = () => gallery($("gallery").hidden);
+$("map-pick").onchange = ev => { if (ev.target.value) showMap(ev.target.value, false); else { follow = true; if (state && state.live.length) draw(); else drawMapBar(); } };
+$("floor-pick").onchange = ev => { floor = ev.target.value === "all" ? "all" : Number(ev.target.value); view = null; paintPlan(); };
 $("curve").onmousemove = ev => { const c = $("curve"), r = c.getBoundingClientRect(), i = c._pick ? c._pick(ev.clientX - r.left) : -1; hover = i; if (i < 0) return; const p = state.run.history[i], t = $("tip"); t.textContent = `${fmt(p.steps)} decisions: ${fmt(p.cells)} places, ${p.maps.toFixed(2)} maps`; t.style.display = "block"; t.style.left = Math.min(ev.clientX + 12, innerWidth - 230) + "px"; t.style.top = ev.clientY - 30 + "px"; paintCurve(); };
 $("curve").onmouseleave = () => { hover = -1; $("tip").style.display = "none"; };
-setInterval(loadPlan, 2000); poll();
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+let shownBugs = "", bugData = null, tab = "open";
+const TABS = [["open", "To judge", "Nothing to judge right now. New proven bugs appear here by themselves."], ["real", "Real bugs", "No bug marked as real yet."], ["false", "False alarms", "No false alarms."]];
+const ofTab = name => bugData.bugs.filter(b => (b.verdict || "open") === name);
+async function loadBugs() {
+  try { const r = await fetch("/api/bugs"); if (!r.ok) return; bugData = await r.json(); } catch { return; }
+  const text = JSON.stringify(bugData); if (text !== shownBugs) { shownBugs = text; drawBugs(); }
+}
+const post = path => fetch(path, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}}).then(loadBugs);
+function button(label, onclick, cls) { const x = el("button", label, cls); x.onclick = onclick; return x; }
+function drawBugs() {
+  const open = ofTab("open").length, all = bugData.bugs.length;
+  $("inbox-panel").hidden = false; $("t-bugs").textContent = all; $("t-bugs-note").textContent = open ? `${open} waiting for your verdict` : all ? "all judged" : "none yet";
+  const trust = $("trust"), share = bugData.judged ? bugData.real / bugData.judged : 0;
+  if (bugData.judged) { const m = el("span", undefined, "meter"), bar = el("i"); bar.style.width = 100 * share + "%"; m.append(bar); trust.replaceChildren(`Trust: ${bugData.real} of ${bugData.judged} were real`, m, "goal: 9 of 10"); }
+  else trust.textContent = "Your verdicts measure how far the bots can be trusted";
+  $("tabs").replaceChildren(...TABS.map(([name, label]) => { const x = button(`${label} (${ofTab(name).length})`, () => { tab = name; drawBugs(); }); x.setAttribute("role", "tab"); x.setAttribute("aria-selected", tab === name); return x; }));
+  const list = ofTab(tab).sort((a, b) => (a.level !== "blocker") - (b.level !== "blocker") || b.found - a.found);
+  $("inbox").replaceChildren(...(list.length ? list.map(bugRow) : [el("p", TABS.find(t => t[0] === tab)[2], "muted")]));
+}
+function bugRow(b) {
+  const row = el("article", undefined, "bug"), left = el("div"), right = el("div", undefined, "actions"), title = el("div", undefined, "title");
+  title.append(el("span", b.level === "blocker" ? "\u26D4 Blocks the game" : "\u26A0 Problem", "badge " + b.level), el("h3", b.title), el("span", b.map, "chip"));
+  left.append(title, el("p", `${b.how}.`), el("p", `${b.escape} Proven in ${b.replays} replays${b.seen > 1 ? `, seen ${b.seen} times` : ""}.`, "muted num"));
+  const more = el("details"), copy = button("Copy", async () => { await navigator.clipboard.writeText(b.draft); copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1500); });
+  copy.style.marginTop = "8px"; more.style.marginTop = "6px"; more.append(el("summary", `Position and issue draft`), el("p", `Position ${b.at.join(", ")}`, "num"), el("pre", b.draft), copy); left.append(more);
+  if (bugData.can_watch) right.append(button("\u25B6 Watch in game", () => post(`/api/bugs/${b.id}/watch`), b.verdict ? "" : "main"));
+  if (b.verdict) right.append(button("Undo verdict", () => post(`/api/bugs/${b.id}/verdict/open`)));
+  else right.append(button("Real bug", () => post(`/api/bugs/${b.id}/verdict/real`)), button("False alarm", () => post(`/api/bugs/${b.id}/verdict/false`)));
+  row.append(left, right); return row;
+}
+setInterval(loadPlan, 2000); setInterval(loadBugs, 2000); setInterval(loadMaps, 3000); loadBugs(); poll();
+loadMaps().then(() => { if (!planMap && maps.length && !(state && state.live.length)) showMap(maps[0].map, false); });
 </script>
 </body>
 </html>

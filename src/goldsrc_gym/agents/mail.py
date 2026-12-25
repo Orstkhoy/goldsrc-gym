@@ -1,0 +1,155 @@
+"""
+Rank 6: Mails a short report after a hunt that found new bugs.
+
+The password is typed by the user, never passed on a command line, and never written to a plain file:
+on Windows it is kept in the Credential Manager, elsewhere it must be in `GSR_MAIL_PASSWORD`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+import ctypes
+from dataclasses import asdict, dataclass
+from email.message import EmailMessage
+import json
+import os
+import pathlib
+import re
+import smtplib
+import ssl
+import sys
+
+from goldsrc_gym.envs.bug_store import BugReport
+
+SECRET_NAME = "goldsrc-gym-mail"
+PASSWORD_VARIABLE = "GSR_MAIL_PASSWORD"
+_ADDRESS = re.compile(r"^[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+$")
+
+
+@dataclass(frozen=True, slots=True)
+class MailSettings:
+    address: str  # sends to itself, so the bots can never mail anyone else
+    host: str = "smtp.gmail.com"
+    port: int = 465
+
+    def __post_init__(self) -> None:
+        if not _ADDRESS.match(self.address):
+            raise ValueError(f"Not a mail address: {self.address!r}")
+
+
+def settings_path() -> pathlib.Path:
+    return pathlib.Path.home() / ".cache" / "goldsrc-gym" / "mail.json"
+
+
+def load_settings(path: pathlib.Path | None = None) -> MailSettings | None:
+    try:
+        return MailSettings(**json.loads((path or settings_path()).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def save_settings(settings: MailSettings, path: pathlib.Path | None = None) -> None:
+    target = path or settings_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(asdict(settings)), encoding="utf-8")
+
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+
+    class _Credential(ctypes.Structure):
+        _fields_ = [
+            ("Flags", wintypes.DWORD),
+            ("Type", wintypes.DWORD),
+            ("TargetName", wintypes.LPWSTR),
+            ("Comment", wintypes.LPWSTR),
+            ("LastWritten", wintypes.FILETIME),
+            ("CredentialBlobSize", wintypes.DWORD),
+            ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+            ("Persist", wintypes.DWORD),
+            ("AttributeCount", wintypes.DWORD),
+            ("Attributes", ctypes.c_void_p),
+            ("TargetAlias", wintypes.LPWSTR),
+            ("UserName", wintypes.LPWSTR),
+        ]
+
+    _GENERIC, _LOCAL_MACHINE = 1, 2
+    _advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    _advapi.CredReadW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.POINTER(_Credential))
+    ]
+    _advapi.CredWriteW.argtypes = [ctypes.POINTER(_Credential), wintypes.DWORD]
+    _advapi.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+    _advapi.CredFree.argtypes = [ctypes.c_void_p]
+
+    def store_password(password: str, name: str = SECRET_NAME) -> None:
+        raw = password.encode("utf-16-le")
+        blob = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+        cred = _Credential(Type=_GENERIC, TargetName=name, CredentialBlobSize=len(raw), Persist=_LOCAL_MACHINE, UserName=name)
+        cred.CredentialBlob = ctypes.cast(blob, ctypes.POINTER(ctypes.c_ubyte))
+        if not _advapi.CredWriteW(ctypes.byref(cred), 0):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def _stored_password(name: str) -> str | None:
+        found = ctypes.POINTER(_Credential)()
+        if not _advapi.CredReadW(name, _GENERIC, 0, ctypes.byref(found)):
+            return None
+        try:
+            cred = found.contents
+            return ctypes.string_at(cred.CredentialBlob, cred.CredentialBlobSize).decode("utf-16-le")
+        finally:
+            _advapi.CredFree(found)
+
+    def forget_password(name: str = SECRET_NAME) -> None:
+        _advapi.CredDeleteW(name, _GENERIC, 0)
+
+else:
+
+    def store_password(password: str, name: str = SECRET_NAME) -> None:
+        raise OSError(f"Set the environment variable {PASSWORD_VARIABLE} instead")
+
+    def _stored_password(name: str) -> str | None:
+        return None
+
+    def forget_password(name: str = SECRET_NAME) -> None:
+        return None
+
+
+def load_password(name: str = SECRET_NAME) -> str | None:
+    return os.environ.get(PASSWORD_VARIABLE) or _stored_password(name)
+
+
+def bug_mail(settings: MailSettings, bugs: Sequence[BugReport], *, maps_played: int, hours: float) -> EmailMessage:
+    """One mail for a whole hunt. Contains no local paths."""
+    bugs = sorted(bugs, key=lambda b: b.level != "blocker")
+    blockers = sum(b.level == "blocker" for b in bugs)
+    count = "1 new bug" if len(bugs) == 1 else f"{len(bugs)} new bugs"
+    lines = [
+        f"The debug bots played {maps_played} maps ({hours:.1f} hours of game time) and proved {count}.",
+        "Each one happened again in 3 of 3 replays.",
+        "",
+    ]
+    for i, bug in enumerate(bugs, start=1):
+        x, y, z = bug.at
+        lines += [
+            f"{i}. {'[BLOCKS THE GAME] ' if bug.level == 'blocker' else ''}{bug.title} on {bug.map}",
+            f"   {bug.severity}. {bug.escape}",
+            f"   {bug.how.replace('`', '')}.",
+            f"   Position: {x:.0f} {y:.0f} {z:.0f}",
+            "",
+        ]
+    lines += ["Watch and judge them in the control panel on your PC: http://127.0.0.1:8765", ""]
+    message = EmailMessage()
+    message["Subject"] = f"Debug bots: {count}" + (f", {blockers} blocking the game" if blockers else "")
+    message["From"] = message["To"] = settings.address
+    message.set_content("\n".join(lines))
+    return message
+
+
+def send(message: EmailMessage, settings: MailSettings, password: str) -> None:
+    """Send over an encrypted connection. Raises `OSError` or `smtplib.SMTPException`."""
+    context = ssl.create_default_context()
+    with smtplib.SMTP_SSL(settings.host, settings.port, timeout=20, context=context) as server:
+        # Google shows app passwords in groups, and people paste them that way
+        server.login(settings.address, password.replace(" ", "").replace("\u00a0", ""))
+        server.send_message(message)

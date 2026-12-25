@@ -24,6 +24,17 @@ In Half-Life, `env_global` flags, player health/HEV, and weapon inventory carry 
 | **Layer 2 (Render/HUD)** | `L2_MISSING_SCOPE_HUD` | `IS_SCOPED` bit active while `hud_scope_quads_drawn == 0` | `#110` (missing Scout/AWP `ch_sniper.spr`) |
 | **Layer 2 (Render/HUD)** | `L2_PREMATURE_MODEL_LOSS` | `unexpected_vanished_weapons > 0` or `premature_culled_corpses > 0` | `#111` (guns/bodies disappearing mid-round) |
 
-## 3. Delta-Debugging Action Trace Reducer (`trace_bisect.py`)
+## 3. From Alarm to Report (`envs/bug_lab.py`, `envs/bug_store.py`)
+
+An alarm from a real engine is only reported after it passed these steps:
+
+1. **Proof:** the recording is replayed 3 times from a fresh start. The same rule must fire on the same map within 64 units every time.
+2. **Escape test:** every engine returns to a stuck position. All players try everything for 300 decisions. If everyone gets free, it is thrown away.
+3. **Shortening:** unneeded actions are removed, then replaced by waiting where that is enough.
+4. **Proof again,** with the short recording.
+
+Reports with the same rule and map within 128 units are one bug. Everything thrown away is logged with its reason in `discarded.log`.
+
+## 4. Delta-Debugging Action Trace Reducer (`trace_bisect.py`)
 
 When an exploration rollout of $500+$ steps triggers a bug, `bisect_action_trace(actions, predicate_fn)` applies Zeller's `ddmin` algorithm to shrink the `ActionCmd` sequence down to a **1-minimal failing subsequence** (often `< 15` commands from the last untainted checkpoint) before `issue_exporter.py` formats a zero-asset Markdown + JSON bug report.
