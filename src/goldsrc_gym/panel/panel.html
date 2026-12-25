@@ -66,6 +66,7 @@ select { font: inherit; color: var(--text); background: var(--surface); border: 
 pre { white-space: pre-wrap; background: var(--sunken); padding: 10px; border-radius: 8px; margin: 6px 0 0; font: 12px/1.5 ui-monospace, monospace; }
 dialog { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 64px); } dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog pre { max-height: 46vh; overflow: auto; } dialog .actions { margin-top: 14px; } .error { color: var(--bad-text); } a { color: var(--accent); } a.link { align-self: center; }
+@media (pointer: coarse) { button, select, summary { min-height: 44px; } summary { align-content: center; } }
 @media (max-width: 700px) { .bug { grid-template-columns: minmax(0, 1fr); } .actions { justify-content: start; } }
 .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
 .engine { text-align: left; padding: 10px; border-radius: 12px; display: grid; gap: 8px; }
@@ -336,9 +337,13 @@ function draw() {
 }
 async function loadPlan() { try { const m = planMap, r = await fetch("/api/plan/" + encodeURIComponent(m)); const p = await r.json(); if (m === planMap) { plan = p; drawMapBar(); paintPlan(); } } catch {} }
 async function poll() {
-  try { state = await (await fetch("/api/state")).json(); draw(); }
+  try {
+    const r = await fetch("/api/state");
+    if (r.status === 401) { $("status").textContent = "This device has no access. Open the link with the key again"; $("dot").className = "dot bad"; setTimeout(poll, 5000); return; }
+    state = await r.json(); $("stop").hidden = state.phone; draw();
+  }
   catch { $("status").textContent = "Panel server is not running"; $("dot").className = "dot bad"; $("pause").disabled = $("stop").disabled = true; }
-  setTimeout(poll, document.hidden ? 1500 : 150);
+  setTimeout(poll, document.hidden ? 1500 : state && state.phone ? 500 : 150);
 }
 const control = action => fetch("/api/control/" + action, {method: "POST", headers: {"X-GoldSrc-Panel": "1"}});
 $("pause").onclick = () => control(state.run.status === "paused" ? "resume" : "pause");
@@ -387,7 +392,7 @@ function bugRow(b) {
   title.append(el("span", b.level === "blocker" ? "\u26D4 Blocks the game" : "\u26A0 Problem", "badge " + b.level), el("h3", b.title), el("span", b.map, "chip"));
   left.append(title, el("p", `${b.how}.`), el("p", `${b.escape} Proven in ${b.replays} replays${b.seen > 1 ? `, seen ${b.seen} times` : ""}.`, "muted num"));
   const more = el("details"), copy = button("Copy", async () => { await navigator.clipboard.writeText(b.draft); copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1500); });
-  copy.style.marginTop = "8px"; more.style.marginTop = "6px"; more.append(el("summary", `Position and issue draft`), el("p", `Position ${b.at.join(", ")}`, "num"), el("pre", b.draft), copy); left.append(more);
+  copy.style.marginTop = "8px"; more.style.marginTop = "6px"; more.append(el("summary", `Position and issue draft`), el("p", `Position ${b.at.join(", ")}`, "num"), el("pre", b.draft)); if (navigator.clipboard) more.append(copy); left.append(more);
   if (bugData.can_watch) right.append(button("\u25B6 Watch in game", () => post(`/api/bugs/${b.id}/watch`), b.verdict ? "" : "main"));
   if (b.issue_url) { const a = el("a", "Issue #" + b.issue_url.split("/").pop(), "link"); a.href = b.issue_url; a.target = "_blank"; a.rel = "noopener"; right.append(a); }
   else if (b.verdict === "real" && bugData.issue_repo) right.append(button("Create issue", () => askIssue(b.id), "main"));
@@ -408,8 +413,15 @@ async function askIssue(id) {
   $("issue").showModal(); $("issue-cancel").focus();
 }
 $("issue-cancel").onclick = () => $("issue").close();
-setInterval(loadPlan, 2000); setInterval(loadBugs, 2000); setInterval(loadMaps, 3000); loadBugs(); poll();
-loadMaps().then(() => { if (!planMap && maps.length && !(state && state.live.length)) showMap(maps[0].map, false); });
+async function enter() {
+  if (!location.hash.startsWith("#key=")) return;
+  const key = location.hash.slice(5); history.replaceState(null, "", "/");
+  try { await fetch("/api/enter", {method: "POST", headers: {"X-GoldSrc-Panel": "1"}, body: key}); } catch {}
+}
+enter().then(() => {
+  setInterval(loadPlan, 2000); setInterval(loadBugs, 2000); setInterval(loadMaps, 3000); loadBugs(); poll();
+  loadMaps().then(() => { if (!planMap && maps.length && !(state && state.live.length)) showMap(maps[0].map, false); });
+});
 </script>
 </body>
 </html>

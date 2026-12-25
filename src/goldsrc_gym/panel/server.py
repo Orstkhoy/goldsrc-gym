@@ -2,13 +2,15 @@
 Rank 7: Local control panel server.
 
 Reads the engines' shared memory, which costs a running training nothing, and serves one page on
-127.0.0.1. The only thing it can change is the run's pause and stop request.
+127.0.0.1. A second server can serve phones in the home network, but only with a secret key.
 """
 
 from __future__ import annotations
 
 import base64
 from collections import deque
+import hmac
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import pathlib
@@ -23,12 +25,15 @@ from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
 from goldsrc_gym.panel.inbox import BugInbox
 from goldsrc_gym.panel.issues import IssueError
+from goldsrc_gym.panel.phone import is_home_address
 from goldsrc_gym.protocol.shm_named import NamedSharedMemorySlot
 
 PAGE = pathlib.Path(__file__).with_name("panel.html")
 SAMPLE_S = 0.04  # engines run many times faster than real time
 STALE_S = 15.0  # policy updates and map loads take a few seconds
 ACTIONS = ("pause", "resume", "stop")
+COOKIE = "gsr_panel"
+COOKIE_S = 180 * 24 * 3600
 
 
 class _EngineView:
@@ -186,23 +191,46 @@ class RunWatcher:
 
 
 class PanelServer(ThreadingHTTPServer):
-    """Serves the page to this computer only."""
+    """
+    Serves the page to this computer only, or with a `key` to phones in the home network that know it.
+
+    A phone can look, judge bugs, pause and resume. Stopping a run, starting the game and posting to GitHub need
+    this computer.
+    """
 
     daemon_threads = True
 
-    def __init__(self, watcher: RunWatcher, port: int = 8765, *, inbox: BugInbox | None = None) -> None:
+    def __init__(
+        self,
+        watcher: RunWatcher,
+        port: int = 8765,
+        *,
+        inbox: BugInbox | None = None,
+        host: str = "127.0.0.1",
+        key: str | None = None,
+    ) -> None:
+        if not is_home_address(host):
+            raise ValueError(f"{host} is not an address in a home network")
+        if not host.startswith("127.") and not key:
+            raise ValueError("Other devices need a key")
         self.watcher = watcher
         self.inbox = inbox
-        super().__init__(("127.0.0.1", port), _Handler)
+        self.key = key
+        super().__init__((host, port), _Handler)
 
     def server_bind(self) -> None:
         # `HTTPServer` looks up the network name of the computer here, which can take half a minute on macOS
         TCPServer.server_bind(self)
-        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+        self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.server_address[1]}/"
+        return f"http://{self.server_name}:{self.server_port}/"
+
+    @property
+    def phone_link(self) -> str:
+        """Everything after `#` stays in the phone's browser and never shows up in a request or a log."""
+        return f"{self.url}#key={self.key}"
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -213,8 +241,38 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _trusted(self) -> bool:
         # Other websites can reach local servers through the browser. Refuse foreign host names.
-        port = self.server.server_address[1]
-        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+        host, port = self.server.server_name, self.server.server_port
+        known = (f"{host}:{port}", f"localhost:{port}") if host == "127.0.0.1" else (f"{host}:{port}",)
+        return self.headers.get("Host") in known
+
+    def _is_key(self, text: str) -> bool:
+        return self.server.key is not None and hmac.compare_digest(text.encode("utf-8"), self.server.key.encode("utf-8"))
+
+    def _may_enter(self) -> bool:
+        if self.server.key is None:
+            return True
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+        except CookieError:
+            return False
+        return cookie is not None and self._is_key(cookie.value)
+
+    def _enter(self) -> None:
+        """Swap the key from the link for a cookie that scripts cannot read and other websites cannot use."""
+        size = self.headers.get("Content-Length", "")
+        text = self.rfile.read(int(size)).decode("utf-8", "replace") if size.isdigit() and int(size) <= 200 else ""
+        if not self._is_key(text):
+            time.sleep(0.5)
+            self._json(401, {"error": "wrong key"})
+            return
+        body = b'{"ok":true}'
+        self.send_response(200)
+        self.send_header("Set-Cookie", f"{COOKIE}={self.server.key}; Path=/; Max-Age={COOKIE_S}; HttpOnly; SameSite=Strict")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def _send(self, code: int, body: bytes, kind: str = "application/json") -> None:
         self.send_response(code)
@@ -233,18 +291,21 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._trusted():
             self._json(403, {"error": "unknown host"})
         elif self.path == "/":
-            self._send(200, PAGE.read_bytes(), "text/html")
+            self._send(200, PAGE.read_bytes(), "text/html")  # the empty page. All data needs the key
+        elif not self._may_enter():
+            self._json(401, {"error": "open the link again"})
         elif self.path == "/api/state":
-            self._json(200, self.server.watcher.state())
+            self._json(200, {**self.server.watcher.state(), "phone": self.server.key is not None})
         elif self.path.startswith("/api/plan/"):
             self._json(200, self.server.watcher.plan(self.path.removeprefix("/api/plan/")))
         elif self.path == "/api/maps":
             self._json(200, self.server.watcher.maps())
-        elif self.path.startswith("/api/issue-preview/") and self.server.inbox is not None:
+        elif self.path.startswith("/api/issue-preview/") and self.server.inbox is not None and self.server.key is None:
             preview = self.server.inbox.preview_issue(self.path.removeprefix("/api/issue-preview/"))
             self._json(200 if preview else 404, preview or {"error": "not found"})
         elif self.path == "/api/bugs" and self.server.inbox is not None:
-            self._json(200, self.server.inbox.listing())
+            only_here = {} if self.server.key is None else {"can_watch": False, "issue_repo": None}
+            self._json(200, {**self.server.inbox.listing(), **only_here})
         else:
             self._json(404, {"error": "not found"})
 
@@ -254,6 +315,16 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "refused"})
             return
         parts = self.path.split("/")[1:]
+        if self.server.key is not None:
+            if parts == ["api", "enter"]:
+                self._enter()
+                return
+            if not self._may_enter():
+                self._json(401, {"error": "open the link again"})
+                return
+            if parts not in (["api", "control", "pause"], ["api", "control", "resume"]) and parts[3:4] != ["verdict"]:
+                self._json(403, {"error": "only on the computer itself"})
+                return
         if len(parts) == 4 and parts[:2] == ["api", "bugs"] and parts[3] == "issue" and self.server.inbox is not None:
             try:
                 self._json(200, {"ok": True, "url": self.server.inbox.create_issue(parts[2])})
