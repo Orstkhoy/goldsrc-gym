@@ -13,11 +13,12 @@ import pathlib
 import platform
 import smtplib
 import sys
+import threading
 import time
 import webbrowser
 import numpy as np
 
-from goldsrc_gym.agents import mail
+from goldsrc_gym.agents import mail, replies
 from goldsrc_gym.agents.bug_hunt import HuntResult, hunt, single_player_maps
 from goldsrc_gym.agents.evaluation import evaluate_checkpoint
 from goldsrc_gym.agents.exam import run_exam
@@ -337,12 +338,27 @@ def _cmd_mail(action: str, address: str | None) -> int:
     if action == "off":
         mail.forget_password()
         mail.settings_path().unlink(missing_ok=True)
+        mail.reply_key_path().unlink(missing_ok=True)
         print("[MAIL] Switched off. The stored password is deleted.")
         return 0
     if action == "status":
         settings = mail.load_settings()
         ready = settings is not None and mail.load_password() is not None
         print(f"[MAIL] {'On, reports go to ' + settings.address if ready and settings else 'Off'}")
+        return 0
+    if action == "replies":
+        settings, stored = mail.load_settings(), mail.load_password()
+        if settings is None or stored is None:
+            print("[ERROR] Set up mail first: goldsrc-gym mail setup you@gmail.com", file=sys.stderr)
+            return 1
+        key = mail.load_reply_key(create=True)
+        assert key is not None
+        reader = replies.ReplyReader(settings, stored, key, BugStore(), mail.settings_path().with_name("mail-replies-seen.json"))
+        print("[MAIL] Waiting for replies to the bots' mails (Ctrl+C to stop). The mailbox is only read, never changed", flush=True)
+        try:
+            replies.listen(reader, threading.Event(), say=lambda text: print(text, flush=True))
+        except KeyboardInterrupt:
+            reader.close()
         return 0
     if not address:
         print("[ERROR] Give your Gmail address: goldsrc-gym mail setup you@gmail.com", file=sys.stderr)
@@ -556,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
     p_exam.add_argument("--seed", type=int, default=0)
 
     p_mail = sub.add_parser("mail", help="Get a mail for every new bug, and a summary when a hunt ends")
-    p_mail.add_argument("action", choices=["setup", "status", "off"])
+    p_mail.add_argument("action", choices=["setup", "status", "off", "replies"])
     p_mail.add_argument("address", nargs="?", help="Your own Gmail address. Reports only ever go there")
 
     p_panel = sub.add_parser("panel", help="Open the control panel for a running campaign training")

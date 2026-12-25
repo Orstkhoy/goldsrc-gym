@@ -121,6 +121,8 @@ The bots play every single-player map in turn. An alarm only becomes a report if
 
 `goldsrc-gym mail setup you@gmail.com` sends you a mail for every new bug right away, and a short summary when a hunt ends. It asks for a Google app password, which is kept in the Windows Credential Manager. `goldsrc-gym mail off` deletes it again.
 
+While `goldsrc-gym mail replies` runs, you can answer such a mail with one word: `real`, `false`, `undo` or `status`. Only replies from your own address with the secret code of the original mail count, and everything else is ignored. The mailbox is opened read-only.
+
 So far the bots notice players stuck in solid geometry, crashes, freezes and invalid numbers.
 
 ### The Exam
