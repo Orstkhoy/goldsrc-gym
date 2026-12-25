@@ -5,6 +5,8 @@ Rank 6: Players that need no training, and playing whole episodes with any playe
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+import math
+import time
 from typing import Any
 
 import numpy as np
@@ -61,13 +63,14 @@ def scripted_player(seed: int) -> Chooser:
     return choose
 
 
-def play(env: CampaignEnv, choose: Chooser, *, rounds: int = 1) -> list[EpisodeStats]:
-    """Play full episodes and return their statistics. Ends early when a stop was requested."""
+def play(env: CampaignEnv, choose: Chooser, *, rounds: int = 1, seconds: float = math.inf) -> list[EpisodeStats]:
+    """Play full episodes and return their statistics. Ends early after `seconds`, or when a stop was requested."""
     first = len(env.finished)
+    deadline = time.perf_counter() + seconds
     for _ in range(rounds):
         obs, time_up = env.reset(), False
         while not time_up:
             obs, _, _, time_up = env.step(choose(obs))
-            if env.live is not None and env.live.stop_requested:
+            if time.perf_counter() >= deadline or (env.live is not None and env.live.stop_requested):
                 return env.finished[first:]
     return env.finished[first:]

@@ -12,12 +12,13 @@ import time
 from goldsrc_gym.agents.players import Chooser, mixed_player, play, random_player, scripted_player
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.bug_lab import BugLab, engine_build_id
-from goldsrc_gym.envs.bug_store import BugStore
+from goldsrc_gym.envs.bug_store import BugReport, BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
 from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool, split_game_dir
 
 SINGLE_PLAYER_MAPS = ("t0a0*.bsp", "c[0-5]a*.bsp")
+ROUND_SECONDS = 120.0  # normal rounds take well under a minute. A map that crawls must not eat the whole night
 
 
 @dataclass(slots=True)
@@ -51,9 +52,13 @@ def hunt(
     policy: Callable[[int], Chooser] | None = None,
     live: LiveRun | None = None,
     atlas: Atlas | None = None,
+    enough: Callable[[BugReport], bool] = lambda _report: False,
     say: Callable[[str], None] = print,
 ) -> HuntResult:
-    """Go through `maps` again and again, with different players each time, until the time is up, or `rounds` are done."""
+    """
+    Go through `maps` again and again, with different players each time, until the time is up,
+    `rounds` are done, or a new report is `enough`.
+    """
     if not maps:
         raise ValueError("No maps to play")
     assert config.engine_binary is not None
@@ -89,11 +94,11 @@ def hunt(
             players = [scripted_player(round_seed), random_player(round_seed)]
             if policy is not None:
                 players.append(policy(round_seed))
-            play(env, mixed_player(players))
+            play(env, mixed_player(players), seconds=ROUND_SECONDS)
             if atlas is not None:
                 atlas.save(force=True)
             result.maps_played += 1
-            result.game_seconds += workers * episode_steps * env.step_ticks * 0.01
+            result.game_seconds += workers * env.steps_played * env.step_ticks * 0.01
 
             lab = BugLab(pool, engine_build=build)
             for finding, trace in env.findings.values():
@@ -122,6 +127,8 @@ def hunt(
                 kept = store.add(report)
                 result.new_bugs.append(kept.id)
                 say(f"[BUG] {kept.title} on {kept.map}. {kept.severity}. {kept.escape} {kept.how}.")
+                if enough(kept):
+                    return result
         except (OSError, RuntimeError, TimeoutError) as exc:
             # One bad map must not end the night
             result.failed_maps[map_stem] = str(exc)[:300]

@@ -19,7 +19,7 @@ import time
 from goldsrc_gym.agents.bug_hunt import HuntResult, hunt
 from goldsrc_gym.agents.players import Chooser
 from goldsrc_gym.envs.bug_lab import REPLAYS, times_it_happens
-from goldsrc_gym.envs.bug_store import BugStore
+from goldsrc_gym.envs.bug_store import BugReport, BugStore
 from goldsrc_gym.envs.old_bugs import CONTROL, MARK, OLD_BUGS, SWITCH, OldBug
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig
 
@@ -107,12 +107,14 @@ def run_exam(
     reports.mkdir(parents=True)
     game_seconds = 0.0
 
-    def sit(name: str, maps: Sequence[str], env: dict[str, str]) -> tuple[BugStore, HuntResult]:
+    def sit(
+        name: str, maps: Sequence[str], env: dict[str, str], enough: Callable[[BugReport], bool] = lambda _report: False
+    ) -> tuple[BugStore, HuntResult]:
         nonlocal game_seconds
         store = BugStore(reports / name)
         result = hunt(
             replace(config, env=env), maps, store, seconds=math.inf, rounds=rounds,
-            workers=workers, episode_steps=episode_steps, seed=seed, policy=policy, say=lambda _text: None,
+            workers=workers, episode_steps=episode_steps, seed=seed, policy=policy, enough=enough, say=lambda _text: None,
         )
         game_seconds += result.game_seconds
         return store, result
@@ -129,12 +131,9 @@ def run_exam(
 
     def ask(bug: OldBug) -> Answer:
         mark, replay_mark = reports / f"{bug.number}.mark", reports / f"{bug.number}.replay.mark"
-        store, result = sit(str(bug.number), bug.maps, {SWITCH: str(bug.number), MARK: str(mark)})
-        failed = {**{m: e for m, e in healthy_result.failed_maps.items() if m in bug.maps}, **result.failed_maps}
-        answer = Answer(bug.name, bug.title, bug.maps, mark.exists(), alarms=result.alarms)
-        if failed:
-            answer.problem = "; ".join(f"{m}: {e}" for m, e in failed.items())
-        for report in store.all():
+        answer = Answer(bug.name, bug.title, bug.maps, happened=False)
+
+        def is_about_it(report: BugReport) -> bool:
             replay_mark.unlink(missing_ok=True)
             with_bug = times_it_happens(replace(config, env={SWITCH: str(bug.number), MARK: str(replay_mark)}), report)
             because = (
@@ -144,6 +143,13 @@ def run_exam(
                 and times_it_happens(replace(config, env=healthy_env), report) == 0
             )
             (answer.found if because else answer.unrelated).append(f"{report.title} on {report.map} ({report.id})")
+            return because
+
+        _, result = sit(str(bug.number), bug.maps, {SWITCH: str(bug.number), MARK: str(mark)}, is_about_it)
+        failed = {**{m: e for m, e in healthy_result.failed_maps.items() if m in bug.maps}, **result.failed_maps}
+        if failed and not answer.found:
+            answer.problem = "; ".join(f"{m}: {e}" for m, e in failed.items())
+        answer.happened, answer.alarms = mark.exists(), result.alarms
         say(f"[EXAM] {bug.name} {answer.verdict}")
         return answer
 

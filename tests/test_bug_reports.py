@@ -8,6 +8,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 
 import numpy as np
 
@@ -166,6 +167,15 @@ class TestHunt(WithFaultyEngine):
         self.assertGreaterEqual(second.known_again, 1)
         self.assertEqual(len(store.all()), known + len(second.new_bugs))
         self.assertTrue(any(line.startswith("[BUG]") for line in said))
+
+    def test_crawling_map_does_not_eat_the_whole_night(self) -> None:
+        with unittest.mock.patch("goldsrc_gym.agents.bug_hunt.ROUND_SECONDS", 0.3):
+            result = hunt(
+                self._config(), ["testmap"], BugStore(self.dir / "bugs"), seconds=60.0, rounds=2, workers=2,
+                episode_steps=10**6, say=lambda _: None,
+            )
+        self.assertEqual(result.maps_played, 2)
+        self.assertGreater(result.game_seconds, 0.0)
 
     def test_broken_map_does_not_end_the_hunt(self) -> None:
         config = EngineWorkerConfig(custom_command=[sys.executable, "-c", "raise SystemExit(3)"], engine_binary=self.dir / "engine.py")
