@@ -8,7 +8,7 @@ Welcome to the central documentation index for **`goldsrc-gym`**. Following our 
 | Document | Purpose |
 | :--- | :--- |
 | [**`../AGENTS.md`**](../AGENTS.md) | Strict acyclic module DAG, taint-gating scientific contract, `<= 900`-line source cap, zero-asset law, and preflight workflow. |
-| [**`../CONTRIBUTING.md`)**](../CONTRIBUTING.md) | Editable install, CLI benchmarks, and PR checklist. |
+| [**`../CONTRIBUTING.md`**](../CONTRIBUTING.md) | Editable install, CLI benchmarks, and PR checklist. |
 | [**`../SECURITY.md`**](../SECURITY.md) | IPC loopback boundaries, `allow_pickle=False` deserialization safety, and private vulnerability reporting. |
 | [**`../CHANGELOG.md`**](../CHANGELOG.md) | Full per-release changelog from `v0.1.0` onward. |
 
@@ -16,7 +16,7 @@ Welcome to the central documentation index for **`goldsrc-gym`**. Following our 
 
 | Document | Purpose |
 | :--- | :--- |
-| [**`ARCHITECTURE.md`**](ARCHITECTURE.md) | 8-layer acyclic Python/C package DAG, dual-plane Shared-Memory + JSON-RPC harness, and cross-repo integration with `Orstkhoy/goldsrc-reborn` |
+| [**`ARCHITECTURE.md`**](ARCHITECTURE.md) | 9-layer acyclic Python/C package DAG, dual-plane Shared-Memory + JSON-RPC harness, and cross-repo integration with `Orstkhoy/goldsrc-reborn` |
 | [**`ROADMAP.md`**](ROADMAP.md) | Forward-looking acceptance gates (`v0.1.0` → `v0.2.0` → `v0.3.0` → `v1.0.0`) |
 
 

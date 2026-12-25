@@ -2,6 +2,19 @@
 
 All notable changes to **`goldsrc-gym`** are documented in this file.
 
+## Unreleased (planned as v0.1.2)
+
+- **Learning in the real engine (`#8`):** `goldsrc-gym campaign` explores real Half-Life maps through `gsr_qa_worker` from `goldsrc-reborn`, rewards new places and maps, and compares the policy with random input and a scripted explorer. Needs PyTorch and your own copy of Half-Life.
+- **Control panel (`#8`, `#9`):** `goldsrc-gym panel` shows what every engine sees and does, a floor plan, the learning curve and the bugs found. It can pause or stop a run and is only reachable from your own computer.
+- **Bug hunting (`#9`):** `goldsrc-gym hunt` plays every single-player map. An alarm becomes a report only if it repeats in 3 of 3 replays from a fresh start. `goldsrc-gym check-bugs` replays stored bugs on another build, and `goldsrc-gym mail` sends one mail after a hunt that proved new bugs. The shared memory layout is now version 2, so the matching engine is needed.
+- **GitHub issues from the panel (`#10`):** Bugs a person confirmed can be posted as an issue after a preview of the full text.
+- **Honest evaluation (`#7`):** `goldsrc-gym eval` compares a policy with random actions and the best single repeated action on the same episodes.
+- **Worker supervision (`#3`):** Engine output is read in the background, so a full pipe is no longer reported as a crash. Workers run in parallel, and failed restarts are retried. `EngineWorkerConfig.headless` and the `map_stem` argument of `EngineWorkerHandle.reset()` are gone.
+- **Bug reports that replay (`#4`):** Reports store the right seed and starting state, and `replay_bug_bundle(path)` replays them. Finished states are no longer restart points. The bundle schema is `v2`.
+- **Video priors (`#5`):** `ingest-video` and training use the same trained priors. Video files made before this change must be ingested again.
+- **Procedural rooms (`#6`):** Every obstacle is visible to the agent. Policies trained before this change should be retrained.
+- **CI (`#2`, `#10`):** Jobs that never got a runner are started again, and macOS is paused until `goldsrc-reborn` `v1.0.0`.
+
 ## v0.1.1 — End-to-End Training Foundation, Live Engine Worker Supervisor & VPT/RayCLIP Prior Trainer (2026-12-24)
 
 - **Cross-Process Named Shared-Memory & Crash-Fuzzing Worker Pool (`protocol/shm_named.py`, `envs/worker_pool.py`):**

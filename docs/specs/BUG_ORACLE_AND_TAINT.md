@@ -21,7 +21,7 @@ In Half-Life, `env_global` flags, player health/HEV, and weapon inventory carry 
 | **Layer 1 (Null & GPU)** | `L1_PLATFORM_SLIP` | `ON_MOVING_PLATFORM` with zero move cmd & `platform_drift_speed_ups > 6.0` | `#37` (`c0a0d` tram carry drift) |
 | **Layer 1 (Null & GPU)** | `L1_UNRESPONSIVE_USE` | `use_attempt_no_effect_streak >= 50` on reachable interactive target | `#64` (`t0a0d` button), `#65` (`c1a0d` HEV) |
 | **Layer 2 (Render/HUD)** | `L2_FALSE_EMISSIVE_HDR` | `max_non_lamp_emissive_hdr > 4.0` on wood/crate/concrete class | `#109` (`SandCrt*` glowing white boxes) |
-| **Layer 2 (Render/HUD)** | `L2_MISSING_SCOPE_HUD` | `IS_SCOPED` bit active while `hud_scope_quads_drawn == 0` | `#110` (missing Scout/AWP `ch_sniper.spr`) |
+| **Layer 2 (Render/HUD)** | `L2_MISSING_SCOPE_HUD` | `IS_SCOPED` bit active while `hud_scope_quads_drawn == 0` | `#110` (Scout/AWP scope, `sniper_scope.spr`) |
 | **Layer 2 (Render/HUD)** | `L2_PREMATURE_MODEL_LOSS` | `unexpected_vanished_weapons > 0` or `premature_culled_corpses > 0` | `#111` (guns/bodies disappearing mid-round) |
 
 ## 3. From Alarm to Report (`envs/bug_lab.py`, `envs/bug_store.py`)

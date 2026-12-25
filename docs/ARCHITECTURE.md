@@ -23,7 +23,7 @@ Every module inside `src/goldsrc_gym/` occupies an explicit rank in an acyclic d
 | `5` | `goldsrc_gym.video_priors` | `types` | Speedrun optical/velocity anomaly filter, 128-D `VIP + RayCLIP` latent bridge, `VPT` IDM interface, local `.npz` cache |
 | `6` | `goldsrc_gym.agents` | `types`, `envs`, `oracle`, `video_priors` | `TaintGatedRewardShaper`, `GoExploreFrontierPool`, `RndE3bCuriosity`, `CampaignRLTrainer` (NumPy), checkpoint evaluation against baselines, and a PyTorch LSTM network that is not connected yet |
 | `7` | `goldsrc_gym.panel` | `types`, `protocol`, `envs` | Local control panel: shows what each engine sees and does, and can pause or stop a run |
-| `8` | `goldsrc_gym.cli` | *all lower ranks* | `goldsrc-gym` CLI (`doctor`, `list-gyms`, `verify-abi`, `bench`, `train`, `train-priors`, `eval`, `ingest-video`) |
+| `8` | `goldsrc_gym.cli` | *all lower ranks* | `goldsrc-gym` CLI (`doctor`, `list-gyms`, `verify-abi`, `bench`, `train`, `train-priors`, `eval`, `ingest-video`, `campaign`, `panel`, `hunt`, `check-bugs`, `mail`) |
 
 ---
 
@@ -31,7 +31,7 @@ Every module inside `src/goldsrc_gym/` occupies an explicit rank in an acyclic d
 
 > The hot data plane is implemented by `gsr_qa_worker` in `goldsrc-reborn`. The control plane is not implemented yet.
 
-To avoid coupling RL research iterations to `Orstkhoy/goldsrc-reborn`'s Windows Rust launcher C-ABI (`engine_ffi.h`), `goldsrc-gym` communicates with `goldsrc_reborn` workers across two planes:
+To avoid coupling RL research iterations to `Orstkhoy/goldsrc-reborn`'s Windows Rust launcher C-ABI (`engine_ffi.h`), `goldsrc-gym` communicates with `gsr_qa_worker` processes across two planes:
 
 - **Hot Data Plane (`--qa-shm=<segment_name>`):** A fixed `67,136`-byte cache-aligned shared-memory slot (`protocol/qa_shm_abi.h`) synchronized via `req_seq` / `ack_seq` sequence counters. Delivers zero-allocation `step_ticks(4, 0.01f)` ticks and zero-copy `numpy.ndarray` views over the `64x36` RayGrid and `160x120` RGB buffer.
 - **Cold Control Plane (`--qa-rpc=127.0.0.1:<port>`):** Newline-delimited JSON-RPC (`protocol/json_rpc_schema.json`) used strictly for infrequent episode lifecycle operations (`ping`, `load_map`, `save_slot`, `restore_slot`, `set_strict_scripts`, `export_repro`).
