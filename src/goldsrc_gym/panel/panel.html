@@ -150,7 +150,7 @@ const fmt = n => Math.round(n).toLocaleString("en-US");
 let state = null, selected = 0, plan = {walls: [], visited: []}, planMap = "", hits = [], hover = -1;
 let maps = [], follow = true, floor = "all", view = null, box = null; // view: {scale, x, y} after zooming, otherwise the plan fits
 
-const NAMES = {starting: "Starting", "random baseline": "Measuring random input", "scripted baseline": "Measuring the scripted explorer", training: "Training", "final test": "Final test", paused: "Paused", finished: "Finished", hunting: "Hunting for bugs", "lab: checking": "Lab: checking an alarm", "lab: trying to escape": "Lab: trying to get free", "lab: shortening": "Lab: shortening the recording", "lab: checking the short version": "Lab: checking the short recording"};
+const NAMES = {starting: "Starting", "random baseline": "Measuring random input", "scripted baseline": "Measuring the scripted explorer", training: "Training", "final test": "Final test", paused: "Paused", finished: "Finished", hunting: "Hunting for bugs", learning: "Learning from this map", "lab: checking": "Lab: checking an alarm", "lab: trying to escape": "Lab: trying to get free", "lab: shortening": "Lab: shortening the recording", "lab: checking the short version": "Lab: checking the short recording"};
 
 function describe(a) {
   const out = [];

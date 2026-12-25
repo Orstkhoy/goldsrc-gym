@@ -57,6 +57,8 @@ class TestMail(unittest.TestCase):
         self.secret = f"goldsrc-gym-test-{uuid.uuid4().hex[:8]}"
         self.addCleanup(mail.forget_password, self.secret)
         FakeServer.sent = []
+        self.learner = mock.Mock()  # the real one would write into the user's own folder
+        self.learner.end_of_hunt.return_value = "The learning bot found 90 places per round"
         env = {k: v for k, v in os.environ.items() if k != mail.PASSWORD_VARIABLE}
         for patch in (
             mock.patch.object(smtplib, "SMTP_SSL", FakeServer),
@@ -117,7 +119,7 @@ class TestMail(unittest.TestCase):
         self.assertIsNone(mail.load_settings())
         self.assertIsNone(mail.load_password())
 
-    def _hunt(self, *new_bugs: BugReport) -> str:
+    def _hunt(self, *new_bugs: BugReport, options: tuple[str, ...] = ()) -> str:
         """Run the hunt command with a stand-in for the bots, which find `new_bugs`."""
 
         def fake_hunt(_config: object, _maps: object, store: BugStore, **options: object) -> HuntResult:
@@ -133,10 +135,11 @@ class TestMail(unittest.TestCase):
             mock.patch.object(cli, "hunt", fake_hunt),
             mock.patch.object(cli, "LiveRun"),  # would write into the user's own folder
             mock.patch.object(cli, "Atlas"),
+            mock.patch.object(cli, "_learner", return_value=self.learner) as self.asked_for_learner,
             contextlib.redirect_stdout(out),
         ):
             code = cli.main(
-                ["hunt", "--engine-bin", "x", "--game-dir", "x", "--maps", "c1a0", "--bugs-dir", str(self.dir / "bugs")]
+                ["hunt", "--engine-bin", "x", "--game-dir", "x", "--maps", "c1a0", "--bugs-dir", str(self.dir / "bugs"), *options]
             )
         self.assertEqual(code, 0)
         return out.getvalue()
@@ -159,6 +162,21 @@ class TestMail(unittest.TestCase):
         os.environ[mail.PASSWORD_VARIABLE] = FakeServer.password
         self._hunt()
         self.assertEqual([m["Subject"] for m in FakeServer.sent], ["Debug bots: hunt over, no new bugs"])
+
+    def test_summary_says_whether_learning_helps(self) -> None:
+        mail.save_settings(mail.MailSettings(ME))
+        os.environ[mail.PASSWORD_VARIABLE] = FakeServer.password
+        self.assertIn("[LEARN] The learning bot found 90 places per round\n", self._hunt())
+        self.assertIn("The learning bot found 90 places per round.\n", FakeServer.sent[-1].get_content())
+        self.assertNotIn("[LEARN]", self._hunt(options=("--no-learn",)))
+        self.asked_for_learner.assert_not_called()
+        self.assertNotIn("learning", FakeServer.sent[-1].get_content())
+
+    def test_hunt_goes_on_without_pytorch(self) -> None:
+        out = io.StringIO()
+        with mock.patch.object(cli, "is_torch_available", return_value=False), contextlib.redirect_stdout(out):
+            self.assertIsNone(cli._learner(mock.Mock(seed=0, policy=None)))
+        self.assertIn("Nobody learns from this hunt", out.getvalue())
 
     def test_mail_trouble_never_stops_a_hunt(self) -> None:
         mail.save_settings(mail.MailSettings(ME))

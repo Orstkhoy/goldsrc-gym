@@ -135,6 +135,8 @@ The bots play every single-player map in turn. An alarm only becomes a report if
 
 `goldsrc-gym mail setup you@gmail.com` sends you a mail for every new bug right away, and a short summary when a hunt ends. It asks for a Google app password, which is kept in the Windows Credential Manager. `goldsrc-gym mail off` deletes it again.
 
+**One bot learns from every hunt.** It plays on about a third of the engines, is rewarded for reaching new places, trains after every map, and is saved in `~/.cache/goldsrc-gym/hunter.pt`, so the next hunt starts with everything it knows. The script and random input never learn. They are the yardstick, and every hunt ends with a line that says who got further. This needs PyTorch (`pip install "goldsrc-gym[rl]"`), otherwise the hunt runs without it. `--policy` lets the bot start from a policy you trained with `goldsrc-gym campaign`, and `--no-learn` switches it off.
+
 While `goldsrc-gym mail replies` runs, you can answer such a mail with one word: `real`, `false`, `undo` or `status`. Only replies from your own address with the secret code of the original mail count, and everything else is ignored. The mailbox is opened read-only.
 
 So far the bots notice players stuck in solid geometry, players who slide on moving platforms or are thrown off when they jump, crashes, freezes and invalid numbers. Slides need a `gsr_qa_worker` that measures them.

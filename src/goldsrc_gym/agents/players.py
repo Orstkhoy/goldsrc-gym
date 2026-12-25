@@ -63,14 +63,22 @@ def scripted_player(seed: int) -> Chooser:
     return choose
 
 
-def play(env: CampaignEnv, choose: Chooser, *, rounds: int = 1, seconds: float = math.inf) -> list[EpisodeStats]:
+def play(
+    env: CampaignEnv,
+    choose: Chooser,
+    *,
+    rounds: int = 1,
+    seconds: float = math.inf,
+    on_step: Callable[[CampaignObs, np.ndarray, np.ndarray], None] = lambda _obs, _rewards, _died: None,
+) -> list[EpisodeStats]:
     """Play full episodes and return their statistics. Ends early after `seconds`, or when a stop was requested."""
     first = len(env.finished)
     deadline = time.perf_counter() + seconds
     for _ in range(rounds):
         obs, time_up = env.reset(), False
         while not time_up:
-            obs, _, _, time_up = env.step(choose(obs))
+            obs, rewards, died, time_up = env.step(choose(obs))
+            on_step(obs, rewards, died)
             if time.perf_counter() >= deadline or (env.live is not None and env.live.stop_requested):
                 return env.finished[first:]
     return env.finished[first:]
