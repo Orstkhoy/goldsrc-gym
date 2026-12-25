@@ -162,6 +162,11 @@ class CampaignEnv:
                 self._finish(player, died=False)
         return self._encode(observations), rewards, dones, time_up
 
+    @property
+    def steps_played(self) -> int:
+        """Decisions so far in the current episode."""
+        return self._steps
+
     @staticmethod
     def _draw(atlas: Atlas, stem: str, obs: Observation) -> None:
         depth = obs.ray_depth_q16[::2, ::2].astype(np.float32) * (4096.0 / 65535.0)
