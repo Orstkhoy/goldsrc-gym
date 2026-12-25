@@ -20,7 +20,7 @@ import numpy as np
 
 from goldsrc_gym.envs.bug_store import ON_PLATFORMS, BugReport
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerHandle, EngineWorkerPool
-from goldsrc_gym.oracle.watchdogs import BugWatchdogSuite
+from goldsrc_gym.oracle.watchdogs import CRATES_AND_GLASS, BugWatchdogSuite
 from goldsrc_gym.types import ActionCmd, BugFinding, ButtonMask
 
 REPLAYS = 3
@@ -211,6 +211,8 @@ class BugLab:
             severity, escape = "The game stops", "There is no way to continue."
         elif finding.rule_id in ON_PLATFORMS:
             severity = "The player is moved against their will"
+        elif finding.rule_id in {rule for rule, *_ in CRATES_AND_GLASS}:
+            severity = "Something on the map does not work"
         elif finding.rule_id == STUCK:
             on_stage("trying to escape")
             freed, players, slowest = self.try_to_escape(short)
