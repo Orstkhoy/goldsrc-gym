@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import pathlib
 import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 
 from goldsrc_gym import EngineWorkerConfig
 from goldsrc_gym.agents.exam import ExamResult, run_exam
+from goldsrc_gym.cli import main
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.exam_engine import build_exam_engine
 from goldsrc_gym.envs.old_bugs import CONTROL, HEADER_PATH, OLD_BUGS, PROOF_START, OldBug, put_back
@@ -110,6 +114,18 @@ class TestExam(unittest.TestCase):
         result = self._exam(bug(3, "nomap"))
         self.assertFalse(result.valid)
         self.assertIn("not tested", result.answers[0].verdict)
+
+    def test_command_runs_the_exam_and_prints_the_score(self) -> None:
+        result = self._exam(bug(2))
+        out = io.StringIO()
+        with (
+            unittest.mock.patch("goldsrc_gym.cli.build_exam_engine", return_value=(self.dir / "engine.py", "abc")) as build,
+            unittest.mock.patch("goldsrc_gym.cli.run_exam", return_value=result) as run,
+            contextlib.redirect_stdout(out),
+        ):
+            code = main(["exam", "--engine-src", str(self.dir), "--game-dir", str(self.dir), "--rounds", "2"])
+        self.assertEqual((code, build.call_count, run.call_args.kwargs["rounds"]), (0, 1, 2))
+        self.assertIn("[EXAM] Score: 1 of 1", out.getvalue())
 
 
 class TestOldBugs(unittest.TestCase):

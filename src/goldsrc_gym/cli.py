@@ -590,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_campaign(args)
     if args.command == "panel":
         return _cmd_panel(args.port, not args.no_browser, args.game_bin, args.game_dir, args.issue_repo)
+    if args.command == "exam":
+        return _cmd_exam(args)
     if args.command == "hunt":
         return _cmd_hunt(args)
     if args.command == "mail":
