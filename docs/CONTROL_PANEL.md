@@ -14,6 +14,7 @@ This opens `http://127.0.0.1:8765/` in your browser. The panel finds a running [
 - **Maps:** a floor plan of every map, drawn from what the bots have seen so far.
 - **Progress:** maps played and time left for a hunt, or the learning curve for a training.
 - **Bug inbox:** all proven bugs, sorted by your verdict.
+- **What Ärzu sees:** the view, thoughts, goal, map and diary of [Ärzu](AERZU.md), live, with buttons to wake him up and to let him sleep.
 
 You can pause, resume and stop the run. When you stop a training, what the bot has learned so far is saved. When you stop a hunt, all bugs in the inbox stay.
 
@@ -50,6 +51,7 @@ If you have set up [mail](MAIL.md), add `--mail-link` to send the link to yourse
 | Watch the bots | Stop a run |
 | Judge bugs | Start the game |
 | Pause and resume | Create issues |
+| Look through the eyes of Ärzu | Wake him up or let him sleep |
 
 The connection is not encrypted, so only use it in a network you trust. Everyone who has the link and is in your network can do the same as your phone. To lock out all phones that used an old link, start the panel once with a new key:
 

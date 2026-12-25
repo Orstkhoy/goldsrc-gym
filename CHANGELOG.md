@@ -21,11 +21,13 @@ Planned as `v0.1.2`.
 
 - `goldsrc-gym campaign` trains a bot to explore a real map and compares it with random input and a scripted explorer. It needs PyTorch and your own copy of Half-Life. ([#8])
 - One bot learns from every hunt and is saved, so the next hunt continues with what it knows. `--no-learn` switches this off. ([#16])
+- `goldsrc-gym aerzu` lets the learning bot live in real time with a language model inside. The inner state of the model is a sense of his network at every decision, and he can write you letters. It needs llama.cpp and a model on your computer. ([#21])
 - `goldsrc-gym eval` compares a policy with random actions and with the best single repeated action. ([#7])
 
 **Control panel and mail**
 
 - `goldsrc-gym panel` shows what every engine sees and does, a floor plan, the learning progress and the bugs that were found. It can pause or stop a run. ([#8], [#9])
+- The panel has a tab that shows what Ärzu sees, thinks and wants. ([#21])
 - Bugs that a person confirmed can be posted as a GitHub issue after a preview. ([#10])
 - `goldsrc-gym panel --phone` opens the panel for phones in the home network that have a secret key. ([#14])
 - `goldsrc-gym mail` sends a mail for every new bug and a summary when a hunt ends. ([#9], [#13])
@@ -109,3 +111,4 @@ The first version.
 [#18]: https://github.com/Orstkhoy/goldsrc-gym/pull/18
 [#19]: https://github.com/Orstkhoy/goldsrc-gym/pull/19
 [#20]: https://github.com/Orstkhoy/goldsrc-gym/pull/20
+[#21]: https://github.com/Orstkhoy/goldsrc-gym/pull/21

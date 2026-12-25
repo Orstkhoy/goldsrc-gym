@@ -8,6 +8,7 @@ it has already been, which is what a player remembers. It never sees oracle coun
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -169,6 +170,10 @@ class CampaignEnv:
     def steps_played(self) -> int:
         """Decisions so far in the current episode."""
         return self._steps
+
+    def visited(self, engine: int) -> Mapping[tuple[str, int, int, int], int]:
+        """Map and cell of every place in the current life of one engine's player, and how often he was there."""
+        return self._players[engine].visited
 
     def places_per_engine(self) -> list[int]:
         """How many different places each engine's player has seen in the current episode, over all its lives."""

@@ -21,6 +21,7 @@ from typing import Any
 
 import numpy as np
 
+from goldsrc_gym.envs.aerzu_file import Bed
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.live_run import SCHEMA, default_runs_dir, read_json
 from goldsrc_gym.panel.inbox import BugInbox
@@ -29,6 +30,7 @@ from goldsrc_gym.panel.phone import is_home_address
 from goldsrc_gym.protocol.shm_named import NamedSharedMemorySlot
 
 PAGE = pathlib.Path(__file__).with_name("panel.html")
+AERZU_SCRIPT = pathlib.Path(__file__).with_name("aerzu.js")
 SAMPLE_S = 0.04  # engines run many times faster than real time
 STALE_S = 15.0  # policy updates and map loads take a few seconds
 ACTIONS = ("pause", "resume", "stop")
@@ -216,6 +218,7 @@ class PanelServer(ThreadingHTTPServer):
         self.watcher = watcher
         self.inbox = inbox
         self.key = key
+        self.bed = Bed()
         super().__init__((host, port), _Handler)
 
     def server_bind(self) -> None:
@@ -292,8 +295,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "unknown host"})
         elif self.path == "/":
             self._send(200, PAGE.read_bytes(), "text/html")  # the empty page. All data needs the key
+        elif self.path == "/aerzu.js":
+            self._send(200, AERZU_SCRIPT.read_bytes(), "text/javascript")  # no data either
         elif not self._may_enter():
             self._json(401, {"error": "open the link again"})
+        elif self.path == "/api/aerzu":
+            self._json(200, {**self.server.bed.state(), "phone": self.server.key is not None})
         elif self.path == "/api/state":
             self._json(200, {**self.server.watcher.state(), "phone": self.server.key is not None})
         elif self.path.startswith("/api/plan/"):
@@ -337,6 +344,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _act(self, parts: list[str]) -> bool:
         inbox = self.server.inbox
         match parts:
+            case ["api", "aerzu", "wake"]:
+                return self.server.bed.wake_up()
+            case ["api", "aerzu", "sleep"]:
+                return self.server.bed.good_night()
             case ["api", "control", action]:
                 return self.server.watcher.request(action)
             case ["api", "bugs", bug_id, "watch"] if inbox is not None:
