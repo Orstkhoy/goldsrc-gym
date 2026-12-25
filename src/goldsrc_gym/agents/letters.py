@@ -26,6 +26,7 @@ _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _SMALL = {w: n for n, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 )} | {w: 10 * n for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}  # fmt: skip
+_TWICE = re.compile(r"^(?:subject:\s*)+", re.IGNORECASE)
 _LINK = re.compile(r"\S*(?:https?:|www\.|@)\S*")
 _DASH = re.compile(r"\s*[\u2012-\u2015]\s*|\s+--?\s+")
 
@@ -83,7 +84,7 @@ def write_letter(mind: Mind, facts: str, *, used: Sequence[str] = (), tries: int
     if used:
         facts += "\nThese subjects are taken, find another one: " + "; ".join(used)
     for _ in range(tries):
-        text = clean(mind.write(TASK, f"The facts:\n{facts}", temperature=0.6))
+        text = _TWICE.sub("Subject: ", clean(mind.write(TASK, f"The facts:\n{facts}", temperature=0.6)))
         title = text.partition("\n")[0].split(":", 1)[-1].strip().lower()
         if text.lower().startswith("subject:") and title not in old and not invented_numbers(text, facts):
             break

@@ -215,7 +215,7 @@ class TestLetters(Folder):
         self.assertEqual(letters.invented_numbers("I found twenty places, 300 doors and one crate", self.FACTS), {20, 300})
 
     def test_a_letter_is_cleaned_and_signed_once(self) -> None:
-        said = "Subject: My day \u2014 so far\nHi,\n\nI found 205 places \u2013 great! I died 77 times. See https://example.com/x now, that was a long day with many doors.\n\nYour friend,\nAerzu"
+        said = "Subject: Subject: My day \u2014 so far\nHi,\n\nI found 205 places \u2013 great! I died 77 times. See https://example.com/x now, that was a long day with many doors.\n\nYour friend,\nAerzu"
         subject, body = letters.write_letter(self.model(lambda _s, _u: said).mind, self.FACTS)
         self.assertEqual(subject, "My day, so far")
         self.assertEqual(body, "Hi,\n\nI found 205 places, great! See now, that was a long day with many doors.")
