@@ -1,5 +1,5 @@
 """
-Rank 6: Mails a short report after a hunt that found new bugs.
+Rank 6: Mails every new bug right away, and a short summary when a hunt ends.
 
 The password is typed by the user, never passed on a command line, and never written to a plain file:
 on Windows it is kept in the Credential Manager, elsewhere it must be in `GSR_MAIL_PASSWORD`.
@@ -23,6 +23,7 @@ from goldsrc_gym.envs.bug_store import BugReport
 
 SECRET_NAME = "goldsrc-gym-mail"
 PASSWORD_VARIABLE = "GSR_MAIL_PASSWORD"
+PANEL = "http://127.0.0.1:8765"
 _ADDRESS = re.compile(r"^[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+$")
 
 
@@ -119,31 +120,54 @@ def load_password(name: str = SECRET_NAME) -> str | None:
     return os.environ.get(PASSWORD_VARIABLE) or _stored_password(name)
 
 
-def bug_mail(settings: MailSettings, bugs: Sequence[BugReport], *, maps_played: int, hours: float) -> EmailMessage:
-    """One mail for a whole hunt. Contains no local paths."""
-    bugs = sorted(bugs, key=lambda b: b.level != "blocker")
-    blockers = sum(b.level == "blocker" for b in bugs)
-    count = "1 new bug" if len(bugs) == 1 else f"{len(bugs)} new bugs"
-    lines = [
-        f"The debug bots played {maps_played} maps ({hours:.1f} hours of game time) and proved {count}.",
-        "Each one happened again in 3 of 3 replays.",
-        "",
-    ]
-    for i, bug in enumerate(bugs, start=1):
-        x, y, z = bug.at
-        lines += [
-            f"{i}. {'[BLOCKS THE GAME] ' if bug.level == 'blocker' else ''}{bug.title} on {bug.map}",
-            f"   {bug.severity}. {bug.escape}",
-            f"   {bug.how.replace('`', '')}.",
-            f"   Position: {x:.0f} {y:.0f} {z:.0f}",
-            "",
-        ]
-    lines += ["Watch and judge them in the control panel on your PC: http://127.0.0.1:8765", ""]
+def _message(settings: MailSettings, subject: str, lines: Sequence[str]) -> EmailMessage:
     message = EmailMessage()
-    message["Subject"] = f"Debug bots: {count}" + (f", {blockers} blocking the game" if blockers else "")
+    message["Subject"] = subject
     message["From"] = message["To"] = settings.address
-    message.set_content("\n".join(lines))
+    message.set_content("\n".join(lines) + "\n")
     return message
+
+
+def bug_mail(settings: MailSettings, bug: BugReport) -> EmailMessage:
+    """Sent as soon as a new bug is proven. Contains no local paths."""
+    x, y, z = bug.at
+    return _message(
+        settings,
+        f"Debug bots: new bug on {bug.map}" + (", blocks the game" if bug.level == "blocker" else ""),
+        [
+            f"{bug.title} on {bug.map}.",
+            "",
+            f"{bug.severity}. {bug.escape}",
+            f"{bug.how.replace('`', '')}.",
+            f"Position: {x:.0f} {y:.0f} {z:.0f}",
+            f"It happened again in {bug.replays} replays.",
+            "",
+            f"Watch and judge it in the control panel on your PC: {PANEL}",
+        ],
+    )
+
+
+def summary_mail(
+    settings: MailSettings, bugs: Sequence[BugReport], *, maps_played: int, hours: float, known_again: int, thrown_away: int
+) -> EmailMessage:
+    """Sent when a hunt ends, also if it found nothing. Contains no local paths."""
+    bugs = sorted(bugs, key=lambda b: b.level != "blocker")
+    count = "no new bugs" if not bugs else "1 new bug" if len(bugs) == 1 else f"{len(bugs)} new bugs"
+    lines = [f"The hunt is over: {maps_played} maps played, {hours:.1f} hours of game time, {count}.", ""]
+    lines += [f"- {b.title} on {b.map}" + (" (blocks the game)" if b.level == "blocker" else "") for b in bugs]
+    lines += [""] if bugs else []
+    lines += [f"Known bugs seen again: {known_again}", f"Alarms thrown away as harmless: {thrown_away}"]
+    if bugs:
+        lines += ["", f"Watch and judge the new ones in the control panel on your PC: {PANEL}"]
+    return _message(settings, f"Debug bots: hunt over, {count}", lines)
+
+
+def setup_mail(settings: MailSettings) -> EmailMessage:
+    return _message(
+        settings,
+        "Debug bots: mail works",
+        ["From now on you get a mail for every new bug right away, and a short summary when a hunt ends."],
+    )
 
 
 def send(message: EmailMessage, settings: MailSettings, password: str) -> None:
