@@ -30,12 +30,12 @@ In Half-Life, `env_global` flags, player health/HEV, and weapon inventory carry 
 
 An alarm from a real engine is only reported after it passed these steps:
 
-1. **Proof:** the recording is replayed 3 times from a fresh start. The same rule must fire on the same map within 64 units every time. For the platform rules the place does not matter, because the platform moves.
+1. **Proof:** the recording is replayed 3 times from a fresh start. The same rule must fire on the same map within 64 units every time. The platform moves, so `L1_PLATFORM_SLIP` may be 512 units apart, and for the two jump rules the place does not matter.
 2. **Escape test:** every engine returns to a stuck position. All players try everything for 300 decisions. If everyone gets free, it is thrown away.
 3. **Shortening:** unneeded actions are removed, then replaced by waiting where that is enough.
 4. **Proof again,** with the short recording.
 
-Reports with the same rule and map within 128 units are one bug. For the platform rules, one report per map is enough. Everything thrown away is logged with its reason in `discarded.log`.
+Reports with the same rule and map within 128 units are one bug. The platform rules use the same wider distances as in step 1. Everything thrown away is logged with its reason in `discarded.log`.
 
 ## 4. Delta-Debugging Action Trace Reducer (`trace_bisect.py`)
 

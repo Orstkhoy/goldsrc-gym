@@ -18,7 +18,7 @@ import time
 
 import numpy as np
 
-from goldsrc_gym.envs.bug_store import ANYWHERE, BugReport
+from goldsrc_gym.envs.bug_store import ON_PLATFORMS, BugReport
 from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerHandle, EngineWorkerPool
 from goldsrc_gym.oracle.watchdogs import BugWatchdogSuite
 from goldsrc_gym.types import ActionCmd, BugFinding, ButtonMask
@@ -43,7 +43,7 @@ class Hit:
         return (
             self.rule == other.rule
             and self.map == other.map
-            and (self.rule == CRASH or self.rule in ANYWHERE or math.dist(self.at, other.at) <= SAME_SPOT_UNITS)
+            and (self.rule == CRASH or math.dist(self.at, other.at) <= ON_PLATFORMS.get(self.rule, SAME_SPOT_UNITS))
         )
 
 
@@ -209,7 +209,7 @@ class BugLab:
         severity, escape = "The player state is broken", "It happened every time."
         if finding.rule_id == CRASH:
             severity, escape = "The game stops", "There is no way to continue."
-        elif finding.rule_id in ANYWHERE:
+        elif finding.rule_id in ON_PLATFORMS:
             severity = "The player is moved against their will"
         elif finding.rule_id == STUCK:
             on_stage("trying to escape")

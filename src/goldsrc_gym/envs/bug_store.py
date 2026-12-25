@@ -28,8 +28,9 @@ TITLES = {
     "L1_PLATFORM_SLIP_JUMP_KEY": "Player slides on a moving platform while the jump key is held",
     "L1_PLATFORM_JUMP": "Jumping on a moving platform throws the player off",
 }
-# These happen wherever the platform is at that moment, so the place says nothing about the cause
-ANYWHERE = frozenset({"L1_PLATFORM_SLIP", "L1_PLATFORM_SLIP_JUMP_KEY", "L1_PLATFORM_JUMP"})
+# How far apart two alarms on a moving platform may be and still have the same cause. The jump rules can fire wherever
+# the platform is at that moment. A slide without the jump key belongs to a place on the route, such as a barrier.
+ON_PLATFORMS = {"L1_PLATFORM_SLIP": 512.0, "L1_PLATFORM_SLIP_JUMP_KEY": math.inf, "L1_PLATFORM_JUMP": math.inf}
 
 
 def default_bugs_dir() -> pathlib.Path:
@@ -87,7 +88,7 @@ class BugReport:
         return (
             self.rule == rule
             and self.map == map_stem
-            and (rule in ANYWHERE or math.dist(self.at, at) <= SAME_PLACE_UNITS)
+            and math.dist(self.at, at) <= ON_PLATFORMS.get(rule, SAME_PLACE_UNITS)
         )
 
     def markdown(self) -> str:

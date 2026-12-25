@@ -132,6 +132,9 @@ class BugWatchdogSuite:
             else:
                 rule, summary = "L1_PLATFORM_SLIP", "Player slid on a moving platform without walking"
             emit(rule, 1, "high", summary, drift_ups=round(slide, 2))
+        elif slide == 0.0:
+            # Standing still again. The next slide may have another cause, at another place
+            self._emitted_rules.discard((telemetry.map_stem, "L1_PLATFORM_SLIP"))
         if lost > self.thresholds.max_platform_drift_ups:
             emit("L1_PLATFORM_JUMP", 1, "high", "A jumping player lost the speed of the moving platform", lost_ups=round(lost, 2))
 

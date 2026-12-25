@@ -80,12 +80,12 @@ class TestAlarm(unittest.TestCase):
 
     def test_slide_is_noticed_also_while_walking(self) -> None:
         self.assertEqual(self._rules(120.0, ActionCmd(forward_move=1.0, step_ticks=8)), [SLIP])
-        self.assertEqual(self._rules(120.0), [], "once per map is enough")
-        self.suite.reset()
-        self.assertEqual(self._rules(120.0), [SLIP])
+        self.assertEqual(self._rules(120.0), [], "one slide is one alarm")
+        self.assertEqual([self._rules(0.0), self._rules(120.0)], [[], [SLIP]], "the next slide may have another cause")
 
     def test_jump_key_gets_its_own_alarm(self) -> None:
         self.assertEqual(self._rules(120.0, HOLD_JUMP), [JUMP_KEY])
+        self.assertEqual([self._rules(0.0), self._rules(120.0, HOLD_JUMP)], [[], []], "one per map is enough")
         self.assertEqual([self._rules(120.0) for _ in range(4)], [[]] * 4, "the measurement still contains the held key")
         self.assertEqual(self._rules(120.0), [SLIP], "and does not hide a slide without it")
 
@@ -138,7 +138,9 @@ class TestReports(unittest.TestCase):
             return BugReport(rule, "c0a0", (0.0, 0.0, 0.0), "c0a0", [WAIT], "s", "e", "3 of 3", 0, 1, "x", "s")
 
         self.assertFalse(report("L1_HULL_ALL_SOLID").same_bug("L1_HULL_ALL_SOLID", "c0a0", (900.0, 0.0, 0.0)))
-        self.assertTrue(report(SLIP).same_bug(SLIP, "c0a0", (900.0, 0.0, 0.0)))
+        self.assertTrue(report(JUMP_KEY).same_bug(JUMP_KEY, "c0a0", (9000.0, 0.0, 0.0)))
+        self.assertTrue(report(SLIP).same_bug(SLIP, "c0a0", (300.0, 0.0, 0.0)))
+        self.assertFalse(report(SLIP).same_bug(SLIP, "c0a0", (900.0, 0.0, 0.0)), "another place on the route")
         self.assertFalse(report(SLIP).same_bug(JUMP_KEY, "c0a0", (0.0, 0.0, 0.0)))
         self.assertFalse(report(SLIP).same_bug(SLIP, "c0a0d", (0.0, 0.0, 0.0)))
 
