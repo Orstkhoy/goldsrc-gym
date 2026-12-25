@@ -28,7 +28,7 @@ A slot has 67,136 bytes, which is a multiple of 64. All numbers are little-endia
 | 0 to 47 | Header | `magic` (`0x4753514153484D31`), `abi_version`, `slot_flags`, `req_seq`, `ack_seq`, `episode_seed`, `total_sim_ticks` |
 | 48 to 95 | Action | `step_ticks`, `fixed_dt`, `forward_move`, `side_move`, `up_move`, `delta_yaw_deg`, `delta_pitch_deg`, `button_mask`, `weapon_select`, `reset_requested`, `strict_scripts`, `skip_view` |
 | 96 to 223 | Player | `origin_g`, `velocity_g`, `view_angles_deg`, `health`, `armor`, `active_clip`, `active_reserve`, `active_weapon_id`, `owned_weapons_mask`, `locomotion_flags`, `step_extrinsic_reward`, `damage_dir_rad`, `damage_amount`, `sound_tokens`, `map_stem`, `spatial_cell_hash` |
-| 224 to 319 | Bug values | `taint_flags`, `level_transition_count`, `npc_script_stuck_tp_count`, `npc_script_timeout_count`, `all_solid_ticks`, `nan_or_inf_events`, `use_attempt_no_effect_streak`, `platform_drift_speed_ups`, `max_non_lamp_emissive_hdr`, `hud_scope_quads_drawn`, `active_dropped_weapon_models`, `unexpected_vanished_weapons`, `premature_culled_corpses`, `map_crc32`, `interaction_count`, `items_taken_count`, `platform_jump_loss_ups` |
+| 224 to 319 | Bug values | `taint_flags`, `level_transition_count`, `npc_script_stuck_tp_count`, `npc_script_timeout_count`, `all_solid_ticks`, `nan_or_inf_events`, `use_attempt_no_effect_streak`, `platform_drift_speed_ups`, `max_non_lamp_emissive_hdr`, `hud_scope_quads_drawn`, `active_dropped_weapon_models`, `unexpected_vanished_weapons`, `premature_culled_corpses`, `map_crc32`, `interaction_count`, `items_taken_count`, `platform_jump_loss_ups`, `stuck_crate_count`, `broken_but_there_count`, `broke_wrongly_count`, `did_not_break_count` |
 | 320 to 4,927 | Depth view | `ray_depth_q16`, 36 rows of 64 values with 16 bits. 0 to 65,535 means 0 to 4,096 units |
 | 4,928 to 7,231 | Kind of object | `ray_mat_entity`, 36 rows of 64 bytes |
 | 7,232 to 9,535 | Brightness | `ray_luminance_q8`, 36 rows of 64 bytes |
@@ -48,7 +48,7 @@ It does not provide these fields yet. They stay 0, except `hud_scope_quads_drawn
 - **Bug values:** `npc_script_stuck_tp_count`, `npc_script_timeout_count`, `use_attempt_no_effect_streak`, `max_non_lamp_emissive_hdr`, `hud_scope_quads_drawn`, `active_dropped_weapon_models`, `unexpected_vanished_weapons`, `premature_culled_corpses`
 - **Views:** the kind of surface, brightness and the picture
 
-It also ignores `strict_scripts` and `episode_seed`. The two platform values need [goldsrc-reborn#128](https://github.com/Orstkhoy/goldsrc-reborn/pull/128). Older workers leave them at 0.
+It also ignores `strict_scripts` and `episode_seed`. The two platform values need [goldsrc-reborn#128](https://github.com/Orstkhoy/goldsrc-reborn/pull/128). The four values for crates and glass need [goldsrc-reborn#131](https://github.com/Orstkhoy/goldsrc-reborn/pull/131). Older workers leave them at 0.
 
 The [practice rooms](PRACTICE_ROOMS.md) use the same layout, but their depth values cover 0 to 1,024 units instead of 0 to 4,096.
 

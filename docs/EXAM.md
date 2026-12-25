@@ -10,7 +10,7 @@ goldsrc-gym exam --engine-src path/to/goldsrc-reborn --game-dir "path/to/Half-Li
 
 **The bots found 0 of 10 bugs in the last full exam.** Seven of the ten happened right in front of them, but no rule noticed them. The [first exam](https://github.com/Orstkhoy/goldsrc-gym/pull/12) lists the result for each bug.
 
-The rules for moving platforms were added after that exam. There is no full result with them yet.
+The rules for moving platforms, crates and glass were added after that exam. There is no full result with them yet.
 
 ## What you need
 

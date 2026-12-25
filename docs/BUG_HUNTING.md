@@ -45,10 +45,14 @@ A rule raises an alarm when a measured value is not allowed. Speeds are in Half-
 | `L1_PLATFORM_SLIP` | The player slides on a moving platform faster than 40 |
 | `L1_PLATFORM_SLIP_JUMP_KEY` | The same, while the jump key is held or was held in the last 32 ticks |
 | `L1_PLATFORM_JUMP` | A jump loses more than 40 of the speed of a moving platform |
+| `L1_CRATE_STUCK` | A crate does not move, although there is room and the player pushes it for a second or pulls it over 24 units |
+| `L1_BROKEN_BUT_THERE` | A broken crate or pane still moves or blocks the way |
+| `L1_BROKE_WRONGLY` | Glass breaks that the map marks as unbreakable |
+| `L1_DID_NOT_BREAK` | Something breakable takes no damage from five hits |
 | `L1_ENGINE_WORKER_CRASH` | The engine stops, or does not answer within 10 seconds |
 | `L1_NAN_OR_INF` | The position or speed of the player is not a valid number |
 
-The three platform rules need a `gsr_qa_worker` that contains [goldsrc-reborn#128](https://github.com/Orstkhoy/goldsrc-reborn/pull/128). With an older one, they stay silent.
+The three platform rules need a `gsr_qa_worker` that contains [goldsrc-reborn#128](https://github.com/Orstkhoy/goldsrc-reborn/pull/128). The four rules for crates and glass need [goldsrc-reborn#131](https://github.com/Orstkhoy/goldsrc-reborn/pull/131). With an older worker, they stay silent.
 
 ### Rules that wait for the engine
 

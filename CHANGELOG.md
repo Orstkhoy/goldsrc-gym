@@ -13,6 +13,7 @@ Planned as `v0.1.2`.
 - `goldsrc-gym hunt` lets bots play all single-player maps. An alarm only becomes a report if it happens again in 3 of 3 replays from a fresh start. ([#9])
 - `goldsrc-gym check-bugs` replays all stored bugs on another engine build. ([#9])
 - The bots notice when a moving platform makes the player slide, or when a jump on it throws the player off. This needs a `gsr_qa_worker` that measures slides. ([#17])
+- The bots notice crates that cannot be moved, broken things that are still there, unbreakable glass that breaks, and breakable things that do not break. This needs a `gsr_qa_worker` that measures it. ([#18])
 - `goldsrc-gym exam` puts ten old engine bugs back into a private engine copy and counts how many the bots find again. The first score is 0 of 10. ([#12])
 
 **Learning**
@@ -104,4 +105,5 @@ The first version.
 [#15]: https://github.com/Orstkhoy/goldsrc-gym/pull/15
 [#16]: https://github.com/Orstkhoy/goldsrc-gym/pull/16
 [#17]: https://github.com/Orstkhoy/goldsrc-gym/pull/17
+[#18]: https://github.com/Orstkhoy/goldsrc-gym/pull/18
 [#19]: https://github.com/Orstkhoy/goldsrc-gym/pull/19

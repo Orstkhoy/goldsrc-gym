@@ -18,13 +18,13 @@ The project is an early alpha.
 **What works today**
 
 - Bots play all single-player maps and report bugs, each with a recording that can be replayed.
-- They notice four kinds of problems: the player is stuck in a wall, a moving platform pushes or throws the player around, the engine crashes or freezes, and the player state contains invalid numbers.
+- They notice five kinds of problems: the player is stuck in a wall, a moving platform pushes or throws the player around, a crate or glass does not do what the map asks for, the engine crashes or freezes, and the player state contains invalid numbers.
 - A control panel in the browser shows the bots live and collects the bug reports. It can also be opened on a phone.
 - A bot can learn to explore a real map.
 
 **What does not work yet**
 
-- The bots miss most bugs. In the last full exam, they found 0 of 10 old engine bugs that were put back. The check for moving platforms is newer than that exam.
+- The bots miss most bugs. In the last full exam, they found 0 of 10 old engine bugs that were put back. The checks for moving platforms, crates and glass are newer than that exam.
 - One bot learns from every hunt, but it is not proven that this makes it better on real maps.
 - The bots explore. They do not fight, solve puzzles or finish the campaign.
 - Nothing is drawn, so the bots cannot see wrong textures or a broken display.
