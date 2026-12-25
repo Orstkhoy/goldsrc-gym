@@ -137,7 +137,7 @@ The bots play every single-player map in turn. An alarm only becomes a report if
 
 While `goldsrc-gym mail replies` runs, you can answer such a mail with one word: `real`, `false`, `undo` or `status`. Only replies from your own address with the secret code of the original mail count, and everything else is ignored. The mailbox is opened read-only.
 
-So far the bots notice players stuck in solid geometry, crashes, freezes and invalid numbers.
+So far the bots notice players stuck in solid geometry, players who slide on moving platforms or are thrown off when they jump, crashes, freezes and invalid numbers. Slides need a `gsr_qa_worker` that measures them.
 
 ### The Exam
 

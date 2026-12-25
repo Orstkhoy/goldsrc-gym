@@ -13,6 +13,7 @@ import numpy as np
 from goldsrc_gym.types import (
     ActionCmd,
     BugFinding,
+    ButtonMask,
     LocomotionFlags,
     Observation,
     OracleTelemetry,
@@ -22,7 +23,10 @@ from goldsrc_gym.types import (
 @dataclass(slots=True)
 class WatchdogThresholds:
     max_all_solid_ticks: int = 8
-    max_platform_drift_ups: float = 6.0
+    # Measured on five tram maps: at most 17 without a bug, over 100 with one
+    max_platform_drift_ups: float = 40.0
+    # The engine measures a slide over the last 25 ticks, so a jump key let go a moment ago still counts
+    jump_key_ticks: int = 32
     max_unresponsive_use_streak: int = 50
     max_non_lamp_emissive_hdr: float = 4.0
 
@@ -35,11 +39,13 @@ class BugWatchdogSuite:
         self.enable_layer2 = bool(enable_layer2)
         self._prev_npc_tp = 0
         self._prev_npc_timeout = 0
+        self._ticks_since_jump_key = 1 << 30
         self._emitted_rules: set[tuple[str, str]] = set()
 
     def reset(self) -> None:
         self._prev_npc_tp = 0
         self._prev_npc_timeout = 0
+        self._ticks_since_jump_key = 1 << 30
         self._emitted_rules.clear()
 
     def evaluate(
@@ -116,16 +122,17 @@ class BugWatchdogSuite:
                 all_solid_ticks=telemetry.all_solid_ticks,
             )
 
-        on_plat = bool(obs.locomotion_flags & int(LocomotionFlags.ON_MOVING_PLATFORM))
-        no_move_input = abs(last_cmd.forward_move) < 1e-3 and abs(last_cmd.side_move) < 1e-3
-        if on_plat and no_move_input and telemetry.platform_drift_speed_ups > self.thresholds.max_platform_drift_ups:
-            emit(
-                "L1_PLATFORM_SLIP",
-                1,
-                "high",
-                "Player drifted horizontally while standing idle on moving func_tracktrain",
-                drift_ups=round(telemetry.platform_drift_speed_ups, 2),
-            )
+        jump_key = bool(last_cmd.button_mask & int(ButtonMask.JUMP))
+        self._ticks_since_jump_key = 0 if jump_key else self._ticks_since_jump_key + last_cmd.step_ticks
+        if telemetry.platform_drift_speed_ups > self.thresholds.max_platform_drift_ups:
+            # Three different causes, so one of them never hides another
+            if not obs.locomotion_flags & int(LocomotionFlags.ON_GROUND):
+                rule, summary = "L1_PLATFORM_JUMP", "A jumping player lost the speed of the moving platform"
+            elif self._ticks_since_jump_key <= self.thresholds.jump_key_ticks:
+                rule, summary = "L1_PLATFORM_SLIP_JUMP_KEY", "Player slid on a moving platform while the jump key was held"
+            else:
+                rule, summary = "L1_PLATFORM_SLIP", "Player slid on a moving platform without walking"
+            emit(rule, 1, "high", summary, drift_ups=round(telemetry.platform_drift_speed_ups, 2))
 
         if telemetry.use_attempt_no_effect_streak >= self.thresholds.max_unresponsive_use_streak:
             emit(

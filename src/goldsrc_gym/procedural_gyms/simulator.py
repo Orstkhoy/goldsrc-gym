@@ -317,7 +317,7 @@ class ProceduralChamberSimulator:
             tram_vx = 140.0
             next_x += tram_vx * dt
             if self.faults.inject_platform_slip and move_mag < 1e-3:
-                drift_ups = 14.5
+                drift_ups = 60.0  # slower than any real tram
                 next_x -= drift_ups * dt
 
         if self.spec.requires_breakable_attack and not self.mechanism_unlocked:
