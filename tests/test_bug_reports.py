@@ -158,7 +158,12 @@ class TestHunt(WithFaultyEngine):
         store = BugStore(self.dir / "bugs")
         said: list[str] = []
         atlas = Atlas(self.dir / "maps")
-        first = hunt(self._config(), ["slowmap"], store, seconds=0.1, workers=4, episode_steps=20, atlas=atlas, say=said.append)
+        told: list[str] = []
+        first = hunt(
+            self._config(), ["slowmap"], store, seconds=0.1, workers=4, episode_steps=20, atlas=atlas, say=said.append,
+            on_new_bug=lambda found: told.append(found.id),
+        )
+        self.assertEqual(told, first.new_bugs, "every new bug is announced at once")
         self.assertGreater(Atlas(self.dir / "maps").listing()[0]["places"], 1, "the hunt saves its maps without a panel")
         self.assertEqual(first.maps_played, 1)
         self.assertGreaterEqual(len(first.new_bugs), 1)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+from email.message import EmailMessage
 import getpass
 import pathlib
 import platform
@@ -294,6 +295,7 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
         result = hunt(
             config, maps, store, seconds=args.minutes * 60, workers=args.workers, seed=args.seed,
             policy=policy, live=live, atlas=Atlas(), say=lambda text: print(text, flush=True),
+            on_new_bug=lambda bug: _send_mail(lambda settings: mail.bug_mail(settings, bug)),
         )
     finally:
         live.close()
@@ -302,22 +304,33 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
         f"{result.alarms} alarms: {len(result.new_bugs)} new bugs, {result.known_again} known bugs seen again, "
         f"{len(result.discarded)} thrown away, {len(result.failed_maps)} maps failed"
     )
-    _mail_new_bugs(store, result)
+    _mail_summary(store, result)
     return 0
 
 
-def _mail_new_bugs(store: BugStore, result: HuntResult) -> None:
-    """Mail the new bugs if the user has set it up. A mail problem never spoils a hunt."""
+def _send_mail(write: Callable[[mail.MailSettings], EmailMessage]) -> None:
+    """Send a mail if the user has set it up. A mail problem never spoils a hunt."""
     settings, password = mail.load_settings(), mail.load_password()
-    bugs = [b for bug_id in dict.fromkeys(result.new_bugs) if (b := store.get(bug_id)) is not None]
-    if settings is None or password is None or not bugs:
+    if settings is None or password is None:
         return
-    message = mail.bug_mail(settings, bugs, maps_played=result.maps_played, hours=result.game_seconds / 3600)
+    message = write(settings)
     try:
         mail.send(message, settings, password)
-        print("[MAIL] Report sent")
+        print(f"[MAIL] Sent: {message['Subject']}", flush=True)
     except (OSError, smtplib.SMTPException) as exc:
-        print(f"[MAIL] Not sent: {type(exc).__name__}. The bugs are in the inbox. Try `goldsrc-gym mail setup` again.")
+        print(
+            f"[MAIL] Not sent: {type(exc).__name__}. The bugs are in the inbox. Try `goldsrc-gym mail setup` again.", flush=True
+        )
+
+
+def _mail_summary(store: BugStore, result: HuntResult) -> None:
+    bugs = [b for bug_id in dict.fromkeys(result.new_bugs) if (b := store.get(bug_id)) is not None]
+    _send_mail(
+        lambda settings: mail.summary_mail(
+            settings, bugs, maps_played=result.maps_played, hours=result.game_seconds / 3600,
+            known_again=result.known_again, thrown_away=len(result.discarded),
+        )
+    )
 
 
 def _cmd_mail(action: str, address: str | None) -> int:
@@ -342,11 +355,8 @@ def _cmd_mail(action: str, address: str | None) -> int:
     print("This needs a Google app password, not your normal password.")
     print("Create one at https://myaccount.google.com/apppasswords (2-Step Verification must be on).")
     password = getpass.getpass("App password (stays invisible while you type): ").strip()
-    test = mail.bug_mail(settings, [], maps_played=0, hours=0.0)
-    test.replace_header("Subject", "Debug bots: mail works")
-    test.set_content("From now on you get one mail after each hunt that proves new bugs.\n")
     try:
-        mail.send(test, settings, password)
+        mail.send(mail.setup_mail(settings), settings, password)
         mail.store_password(password)
         mail.save_settings(settings)
     except smtplib.SMTPAuthenticationError:
@@ -545,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
     p_exam.add_argument("--policy", default=None, help="Trained policy that plays alongside the untrained players")
     p_exam.add_argument("--seed", type=int, default=0)
 
-    p_mail = sub.add_parser("mail", help="Get one mail after each hunt that proves new bugs")
+    p_mail = sub.add_parser("mail", help="Get a mail for every new bug, and a summary when a hunt ends")
     p_mail.add_argument("action", choices=["setup", "status", "off"])
     p_mail.add_argument("address", nargs="?", help="Your own Gmail address. Reports only ever go there")
 

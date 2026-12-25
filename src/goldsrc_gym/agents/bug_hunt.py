@@ -53,6 +53,7 @@ def hunt(
     live: LiveRun | None = None,
     atlas: Atlas | None = None,
     enough: Callable[[BugReport], bool] = lambda _report: False,
+    on_new_bug: Callable[[BugReport], None] = lambda _report: None,
     say: Callable[[str], None] = print,
 ) -> HuntResult:
     """
@@ -127,6 +128,7 @@ def hunt(
                 kept = store.add(report)
                 result.new_bugs.append(kept.id)
                 say(f"[BUG] {kept.title} on {kept.map}. {kept.severity}. {kept.escape} {kept.how}.")
+                on_new_bug(kept)
                 if enough(kept):
                     return result
         except (OSError, RuntimeError, TimeoutError) as exc:
