@@ -85,4 +85,5 @@ goldsrc_gym.cli              (goldsrc-gym CLI entrypoints: doctor, list-gyms, be
    - Version lockstep across `pyproject.toml`, `src/goldsrc_gym/__init__.py`, and `protocol/qa_shm_abi.h`.
    - 100% passing unit & integration test suite (`unittest` / `pytest`).
 3. **Every Bugfix Needs a Regression Test:** Add a deterministic test under `tests/test_*.py` that fails without your fix.
-4. **For Orstkhoy's Agents:** Cross-repo architectural milestones affecting `Orstkhoy/goldsrc-reborn` and `Orstkhoy/goldsrc-gym` must also be audited and logged in the private `Orstkhoy/goldsrc-reborn-notes` repository.
+4. **macOS is paused until `goldsrc-reborn` `v1.0.0`:** there is no CI job for it, so treat it as untested. Keep existing macOS code in the tree.
+5. **For Orstkhoy's Agents:** Cross-repo architectural milestones affecting `Orstkhoy/goldsrc-reborn` and `Orstkhoy/goldsrc-gym` must also be audited and logged in the private `Orstkhoy/goldsrc-reborn-notes` repository.
