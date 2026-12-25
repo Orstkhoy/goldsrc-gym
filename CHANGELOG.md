@@ -40,7 +40,7 @@ Planned as `v0.1.2`.
 - Engine workers run in parallel, and a failed restart is tried again. ([#3])
 - Bug reports from the practice rooms use the format `goldsrc-gym.bug-bundle.v2`. ([#4])
 - macOS is paused until GoldSrc Reborn `v1.0.0`. ([#10])
-- The documentation has one page for each topic. ([#18])
+- The documentation has one page for each topic. ([#19])
 
 ### Removed
 
@@ -104,4 +104,4 @@ The first version.
 [#15]: https://github.com/Orstkhoy/goldsrc-gym/pull/15
 [#16]: https://github.com/Orstkhoy/goldsrc-gym/pull/16
 [#17]: https://github.com/Orstkhoy/goldsrc-gym/pull/17
-[#18]: https://github.com/Orstkhoy/goldsrc-gym/pull/18
+[#19]: https://github.com/Orstkhoy/goldsrc-gym/pull/19
