@@ -20,6 +20,15 @@ from goldsrc_gym.types import (
 )
 
 
+# Counters of the engine: each one goes up by one for every crate or breakable brush with that problem
+CRATES_AND_GLASS = (
+    ("L1_CRATE_STUCK", "stuck_crate_count", "Crate did not move although there was room and the player pushed or pulled it"),
+    ("L1_BROKEN_BUT_THERE", "broken_but_there_count", "Broken crate or glass still moved or blocked the way"),
+    ("L1_BROKE_WRONGLY", "broke_wrongly_count", "Glass broke although the map says it is unbreakable"),
+    ("L1_DID_NOT_BREAK", "did_not_break_count", "Crate or glass took no damage from five hits"),
+)
+
+
 @dataclass(slots=True)
 class WatchdogThresholds:
     max_all_solid_ticks: int = 8
@@ -40,12 +49,14 @@ class BugWatchdogSuite:
         self._prev_npc_tp = 0
         self._prev_npc_timeout = 0
         self._ticks_since_jump_key = 1 << 30
+        self._objects: dict[str, tuple[str, int]] = {}  # rule: the map and its counter
         self._emitted_rules: set[tuple[str, str]] = set()
 
     def reset(self) -> None:
         self._prev_npc_tp = 0
         self._prev_npc_timeout = 0
         self._ticks_since_jump_key = 1 << 30
+        self._objects.clear()
         self._emitted_rules.clear()
 
     def evaluate(
@@ -137,6 +148,15 @@ class BugWatchdogSuite:
             self._emitted_rules.discard((telemetry.map_stem, "L1_PLATFORM_SLIP"))
         if lost > self.thresholds.max_platform_drift_ups:
             emit("L1_PLATFORM_JUMP", 1, "high", "A jumping player lost the speed of the moving platform", lost_ups=round(lost, 2))
+
+        for rule, counter, summary in CRATES_AND_GLASS:
+            count = getattr(telemetry, counter)
+            stem, before = self._objects.get(rule, (telemetry.map_stem, 0))
+            self._objects[rule] = (telemetry.map_stem, count)
+            if count > (before if stem == telemetry.map_stem else 0):
+                # Another crate, another alarm
+                self._emitted_rules.discard((telemetry.map_stem, rule))
+                emit(rule, 1, "high", summary, count=count)
 
         if telemetry.use_attempt_no_effect_streak >= self.thresholds.max_unresponsive_use_streak:
             emit(
