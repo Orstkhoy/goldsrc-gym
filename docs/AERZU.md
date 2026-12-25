@@ -46,6 +46,10 @@ Under **Talk to him** in his tab, you can ask him things. This also works on a p
 
 He also hears you while he plays. What you say goes into his next thoughts, so it can change what he wants to do. It can do nothing else: he has no tools and no access to files or programs.
 
+If his [letters](#letters) are on, you can also ask him for an email, for example "send me an email about your day". He then writes it at once.
+
+To let him know who you are, write a few sentences into `~/.cache/goldsrc-gym/aerzu/friend.txt`. The file stays on your computer, and he uses it in his answers and letters.
+
 He can get things wrong. He does not know which bugs were found, because he does not get the reports of the bug rules while he plays.
 
 ## Letters
@@ -91,6 +95,7 @@ Everything is in `~/.cache/goldsrc-gym/aerzu`:
 | File | What it is |
 | :--- | :--- |
 | `live.json` | What he sees, thinks and answers right now, for the panel |
+| `friend.txt` | What you want him to know about you |
 | `heard-*.json` | Something you said to him. It is deleted as soon as he has heard it |
 | `wake-up.json` | The options for the button |
 | `awake.log`, `mind.log` | Messages of the bot and of the language model |

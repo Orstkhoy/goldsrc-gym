@@ -5,6 +5,7 @@ Rank 6: Talking with the learning bot. The same language model that is a part of
 from __future__ import annotations
 
 from collections.abc import Sequence
+import re
 
 from goldsrc_gym.agents.letters import NAME, clean
 from goldsrc_gym.agents.mind import Mind, MindError
@@ -20,13 +21,27 @@ Only if your friend asks what you are: you are one being with two joined parts. 
 on your friend's computer is the part of you that thinks and speaks, also now, and what goes on in it flows into every move. You learn by \
 playing: the small network and its connection to your thinking change, the language model stays as it is.
 About your senses: you see distances, and if something is the world, an object or a person. You cannot see colours, read signs or hear sounds. \
-While you play, you do not get the reports of the bug rules, so you do not know which bugs were found."""
+While you play, you do not get the reports of the bug rules, so you do not know which bugs were found.
+The facts also say who your friend is and if you can send emails. Trust them."""
+
+
+_SEND = r"(?:send|write|schick\w*|schreib\w*)"
+_LETTER = r"(?:e-?mails?|mails?|letters?|brief)"
+_ASKS = re.compile(rf"\b{_SEND}\b.*\b{_LETTER}\b|\be?-?mail me\b", re.IGNORECASE)
+_NOT_NOW = re.compile(
+    r"\b(?:do|did|are|have) you\b|\b(?:can|could|will) you\b(?!.*\b(?:me|now|please)\b)|\b(?:don't|do not|stop|never|nicht)\b", re.IGNORECASE
+)
+
+
+def asks_for_letter(text: str) -> bool:
+    """Whether his friend wants an email now. A question such as "can you send emails?" only gets an answer."""
+    return _ASKS.search(text) is not None and _NOT_NOW.search(text) is None
 
 
 def answer(mind: Mind, question: str, facts: str, before: Sequence[tuple[str, str]] = ()) -> str:
     """`before` are the last questions and answers. Raises `MindError` if he has no answer."""
     talk = "".join(f"\nFriend: {q}\nYou: {a}" for q, a in list(before)[-SAID_BEFORE:])
-    text = f"The facts:\n{facts}\n" + (f"\nWhat you two said before:{talk}\n" if talk else "") + f"\nYour friend says now: {question}"
+    text = f"The facts:\n{facts}\n" + (f"\nWhat you two said before:{talk}\n" if talk else "") + f"\nYour friend says now: {question}\n(\"I\" and \"me\" in these words are your friend. You are Aerzu, and you answer.)"
     said = clean(mind.write(WHO, text, max_tokens=220, temperature=0.5)).replace("Aerzu", NAME)
     if said.lower().startswith(("you: ", f"{NAME.lower()}: ")):
         said = said.split(": ", 1)[1]

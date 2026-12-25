@@ -23,7 +23,7 @@ import torch
 from goldsrc_gym.agents.inner_life import DECISION_S, InnerLife, body_words, screen
 from goldsrc_gym.agents.letters import write_letter
 from goldsrc_gym.agents.mind import FOCUS, Mind, MindError, Thought
-from goldsrc_gym.agents.talk import answer
+from goldsrc_gym.agents.talk import answer, asks_for_letter
 from goldsrc_gym.agents.one_brain import OneBrain, moved_by_mind, wish_vector
 from goldsrc_gym.envs.aerzu_file import Bed, live_file, write_state
 from goldsrc_gym.envs.atlas import Atlas
@@ -36,6 +36,7 @@ from goldsrc_gym.types import ButtonMask, Observation
 MAP_S = 240.0
 THOUGHTS_KEPT = 40
 FIRST_LETTER_S = 90.0
+FRIEND_FILE = "friend.txt"
 
 
 @dataclasses.dataclass(slots=True)
@@ -84,6 +85,8 @@ class Life:
         self._mind_note = "" if mind is not None else "He plays without a language model"
         self._thinking = 0.0
         self._feeling = ""
+        self._write_now = threading.Event()
+        self._asked = ""  # the words with which his friend asked for a letter
 
     # -- the mind ------------------------------------------------------------------------------------------------------
 
@@ -128,8 +131,13 @@ class Life:
                     self.talk.append(entry)
                     # He also hears it while he plays, so it can change what he thinks and wants
                     self.inner.event(f"My friend said to me: {question}")
+                facts = self.facts()
+                if self.letters is not None and asks_for_letter(question):
+                    self._asked = question
+                    self._write_now.set()
+                    facts += "\nMy friend has just asked me for an email. I am writing it now, and it will arrive in a moment."
                 try:
-                    said = answer(mind, question, self.facts(), before)
+                    said = answer(mind, question, facts, before)
                 except MindError as exc:
                     said = f"({exc})"
                 with self._lock:
@@ -152,16 +160,36 @@ class Life:
             "My diary, oldest first: " + " ".join(lines[-25:]),
             "My last thoughts: " + " / ".join(thoughts),
         ]
+        if about := self._about_friend():
+            out.append(f"Who my friend is, the one I talk with and write to: {about}")
+        if self.letters is not None:
+            last = f" The last one was called: {self.last_letter['subject']}." if self.last_letter else ""
+            out.append(f"I can send emails, but only to my friend. I write one every {self.letters.every_s / 60:.0f} minutes, or when my friend asks.{last}")
+        else:
+            out.append("I cannot send emails at the moment, because my letters are switched off.")
         if self.letters is not None and (news := self.letters.training_news()):
             out.append("From my training: " + news)
         return "\n".join(out)
 
+    def _about_friend(self) -> str:
+        """What his friend wrote about themselves, in a file on this computer."""
+        try:
+            return " ".join((self.out.parent / FRIEND_FILE).read_text(encoding="utf-8").split())[:1000]
+        except OSError:
+            return ""
+
     def _write_home(self, mind: Mind, letters: Letters) -> None:
         wait, used = min(FIRST_LETTER_S, letters.every_s), []
-        while not self.stop.wait(wait):
+        while not self.stop.is_set():
+            asked = ""
+            if self._write_now.wait(min(wait, 0.5)):
+                self._write_now.clear()
+                asked = f"\nMy friend asked me for this letter with these words, so I answer them: {self._asked}"
+            elif (wait := wait - 0.5) > 0.0:
+                continue
             wait = letters.every_s
             try:
-                subject, body = write_letter(mind, self.facts(), used=used[-5:])
+                subject, body = write_letter(mind, self.facts() + asked, used=used[-5:])
             except MindError as exc:
                 self.say(f"[AERZU] No letter this time: {exc}")
                 continue

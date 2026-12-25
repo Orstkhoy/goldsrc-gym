@@ -237,6 +237,14 @@ class TestLetters(Folder):
             letters.write_letter(self.model(lambda _s, _u: "Subject: 99 bugs\nI found 99 bugs.").mind, self.FACTS)
 
 
+class TestTalk(unittest.TestCase):
+    def test_he_knows_when_a_letter_is_wanted(self) -> None:
+        for text in ("Send me an email", "please write me a letter about doors", "email me!", "can you send me an email?", "Schick mir eine Mail"):
+            self.assertTrue(talk.asks_for_letter(text), text)
+        for text in ("Can you send emails?", "do you write letters", "did you send me an email?", "don't send me an email", "stop, no more mails", "I got your mail", "who are you?"):
+            self.assertFalse(talk.asks_for_letter(text), text)
+
+
 class TestPanelTab(Folder):
     def setUp(self) -> None:
         super().setUp()
@@ -389,6 +397,7 @@ class TestOneBrain(Folder):
             lambda _stem: [], seed=1, out=self.dir / "live.json", say=said.append,
             letters=aerzu.Letters(lambda *letter: posted.append(letter) or "ok", every_s=0.5),
         )  # fmt: skip
+        (self.dir / "friend.txt").write_text("Somebody who likes\ncrates.", encoding="utf-8")
         body = threading.Thread(target=life.run, args=(40.0,), daemon=True)
         body.start()
         end = time.monotonic() + 20.0
@@ -398,9 +407,16 @@ class TestOneBrain(Folder):
         self.assertTrue(life.bed.say("Who are you?"))
         while time.monotonic() < end and not (life.talk and life.talk[-1]["he"] and any("Who are you?" in u for s, u in fake.heard if s == SELF)):
             time.sleep(0.05)
-        self.assertEqual([(t["you"], t["he"]) for t in life.talk], [("Who are you?", f"I am {letters.NAME}, it is me!")])
+        self.assertEqual([(t["you"], t["he"]) for t in life.talk][:1], [("Who are you?", f"I am {letters.NAME}, it is me!")])
         question = next(u for s, u in fake.heard if s == talk.WHO)
         self.assertIn("Right now I am on the map c1a0", question)
+        self.assertIn("Somebody who likes crates.", question)
+        self.assertIn("I can send emails, but only to my friend.", question)
+        life.letters.every_s = 1000.0
+        self.assertTrue(life.bed.say("Send me an email about crates"))
+        while time.monotonic() < end and not any("Send me an email about crates" in u for s, u in fake.heard if s == letters.TASK):
+            time.sleep(0.05)
+        self.assertTrue(any("so I answer them: Send me an email about crates" in u for s, u in fake.heard if s == letters.TASK))
         self.assertTrue(any("My friend said to me: Who are you?" in u for s, u in fake.heard if s == SELF), "he also hears it while he plays")
         awake = last_state(self.dir / "live.json")
         assert awake is not None
