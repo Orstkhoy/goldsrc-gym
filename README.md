@@ -76,6 +76,7 @@ These commands play real maps and handle the bugs that were found:
 | [`panel`](docs/CONTROL_PANEL.md) | Opens the control panel |
 | [`mail`](docs/MAIL.md) | Sends new bugs by mail and reads your verdicts from replies |
 | [`campaign`](docs/TRAINING.md) | Trains a bot to explore one map |
+| [`aerzu`](docs/AERZU.md) | Lets the learning bot live in real time and think with a language model |
 | [`compare`](docs/COMPARING.md) | Repeats a recording of the original game and shows where the engine moves the player differently |
 | [`exam`](docs/EXAM.md) | Counts how many old bugs the bots find again |
 

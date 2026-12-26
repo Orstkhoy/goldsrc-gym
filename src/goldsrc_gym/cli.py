@@ -26,7 +26,9 @@ from goldsrc_gym.agents.exam import run_exam
 from goldsrc_gym.agents.players import Chooser, play, random_player, scripted_player
 from goldsrc_gym.agents.ppo_lstm_torch import is_torch_available
 from goldsrc_gym.agents.trainer import CampaignRLTrainer, TrainerConfig
+from goldsrc_gym.envs.aerzu_file import live_file
 from goldsrc_gym.envs.atlas import Atlas
+from goldsrc_gym.envs.classroom import Classroom
 from goldsrc_gym.envs.bug_lab import REPLAYS, engine_build_id, times_it_happens
 from goldsrc_gym.envs.bug_store import BugStore
 from goldsrc_gym.envs.campaign_env import CampaignEnv
@@ -34,7 +36,7 @@ from goldsrc_gym.envs.exam_engine import build_exam_engine
 from goldsrc_gym.envs.live_run import LiveRun
 from goldsrc_gym.envs.single_env import GoldSrcGymEnv
 from goldsrc_gym.envs.vec_env import GoldSrcVectorEnv
-from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool
+from goldsrc_gym.envs.worker_pool import EngineWorkerConfig, EngineWorkerPool, split_game_dir
 from goldsrc_gym.oracle.issue_exporter import format_issue_bundle_json
 from goldsrc_gym.procedural_gyms.specs import PROCEDURAL_GYM_SPECS, list_procedural_gyms
 from goldsrc_gym.protocol.shm_layout import (
@@ -423,6 +425,60 @@ def _cmd_check_bugs(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _cmd_aerzu(args: argparse.Namespace, typed: list[str]) -> int:
+    """Let the learning bot live in real time, with a language model as a part of him."""
+    from goldsrc_gym.agents.aerzu import Letters, Life
+    from goldsrc_gym.agents.hunt_learner import default_hunter_path
+    from goldsrc_gym.agents.letters import letter_mail
+    from goldsrc_gym.agents.mind import MindError, MindServer
+    from goldsrc_gym.agents.one_brain import OneBrain, grow_nerve
+    from goldsrc_gym.envs.map_things import read_things
+
+    game_dir, brain = pathlib.Path(args.game_dir), pathlib.Path(args.brain) if args.brain else default_hunter_path()
+    base, mod = split_game_dir(game_dir)
+    maps = args.maps.split(",") if args.maps else single_player_maps(game_dir)
+    letters, server = None, None
+    if args.letters:
+        settings, password = mail.load_settings(), mail.load_password()
+        if not args.model or settings is None or password is None:
+            print("[ERROR] He needs --model to write letters, and mail: goldsrc-gym mail setup you@gmail.com", file=sys.stderr)
+            return 1
+
+        def post(subject: str, text: str, measured: str) -> str:
+            try:
+                mail.send(letter_mail(settings, subject, text, measured), settings, password)
+            except (OSError, smtplib.SMTPException) as exc:
+                return f"The letter was not sent: {type(exc).__name__}"
+            return f"Letter sent: {subject}"
+
+        letters = Letters(post, args.letters * 60.0, pathlib.Path(args.news) if args.news else None)
+    try:
+        body = OneBrain.load(brain)
+        if args.model:
+            print("[AERZU] His mind wakes up. The first time takes up to a minute", flush=True)
+            server = MindServer(pathlib.Path(args.model), device=args.device)
+            if not body.has_nerve:
+                print("[AERZU] The nerve between his mind and his body grows", flush=True)
+                grow_nerve(body)
+        life = Life(
+            body, server.wait() if server else None, EngineWorkerConfig(engine_binary=pathlib.Path(args.engine_bin), game_dir=game_dir),
+            maps, lambda stem: read_things(base / mod / "maps" / f"{stem}.bsp"), atlas=Atlas(), letters=letters,
+        )
+        life.bed.remember(typed[typed.index("aerzu") + 1 :])  # for the button in the control panel
+        print("[AERZU] He is awake. Open the control panel and choose his tab. Ctrl+C puts him to sleep", flush=True)
+        life.run(args.minutes * 60.0 if args.minutes else None)
+    except (MindError, OSError, ValueError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if server is not None:
+            server.close()
+    print("[AERZU] He sleeps", flush=True)
+    return 0
+
+
 def _cmd_compare(args: argparse.Namespace) -> int:
     """Repeat what a person did in the original game, and tell where the engine moves the player differently."""
     demos = compare_original.find_demos([pathlib.Path(p) for p in args.demos])
@@ -478,8 +534,15 @@ def _cmd_panel(args: argparse.Namespace) -> int:
         game_dir=pathlib.Path(game_dir) if game_dir else None,
         issues=IssueTracker(issue_repo) if issue_repo else None,
     )
+    classroom, school_is_over = None, threading.Event()
+    if game_dir:
+        base, mod = split_game_dir(pathlib.Path(game_dir))
+        classroom = Classroom(
+            live_file().parent, base, mod, single_player_maps(pathlib.Path(game_dir)),
+            game_bin=pathlib.Path(game_bin).resolve() if game_bin else None,
+        )  # fmt: skip
     try:
-        server = PanelServer(watcher, port, inbox=inbox)
+        server = PanelServer(watcher, port, inbox=inbox, classroom=classroom)
     except OSError as exc:
         print(f"[ERROR] Port {port} cannot be used ({exc}). Try another one with --port.", file=sys.stderr)
         return 1
@@ -489,13 +552,15 @@ def _cmd_panel(args: argparse.Namespace) -> int:
         try:
             if host is None:
                 raise OSError("this computer is not in a home network")
-            phones = PanelServer(watcher, server.server_port, inbox=inbox, host=host, key=load_key(new=args.new_key))
+            phones = PanelServer(watcher, server.server_port, inbox=inbox, classroom=classroom, host=host, key=load_key(new=args.new_key))
         except OSError as exc:
             print(f"[ERROR] Phones cannot be served: {exc}", file=sys.stderr)
             server.server_close()
             return 1
         threading.Thread(target=phones.serve_forever, name="gsr-phones", daemon=True).start()
     watcher.start()
+    if classroom is not None:
+        threading.Thread(target=classroom.keep_looking, args=(school_is_over,), name="gsr-classroom", daemon=True).start()
     print(f"[PANEL] {server.url} (Ctrl+C to close, training goes on)", flush=True)
     if phones is not None:
         if args.mail_link:
@@ -514,6 +579,7 @@ def _cmd_panel(args: argparse.Namespace) -> int:
         if phones is not None:
             phones.shutdown()
             phones.server_close()
+        school_is_over.set()
         server.server_close()
         watcher.close()
     return 0
@@ -658,6 +724,17 @@ def main(argv: list[str] | None = None) -> int:
     p_hunt.add_argument("--no-learn", action="store_true", help="Hunt without the bot that learns from every hunt")
     p_hunt.add_argument("--seed", type=int, default=0)
 
+    p_aerzu = sub.add_parser("aerzu", help="Let the learning bot live in real time, and think with a language model")
+    p_aerzu.add_argument("--engine-bin", required=True, help="Path to gsr_qa_worker")
+    p_aerzu.add_argument("--game-dir", required=True, help="Your Half-Life folder")
+    p_aerzu.add_argument("--model", default=None, help="Language model as a .gguf file. Without it, he only has his reflexes")
+    p_aerzu.add_argument("--device", default="", help="Graphics card for the model, see llama-server --list-devices")
+    p_aerzu.add_argument("--brain", default=None, help="His network (default: the bot that learns in hunts)")
+    p_aerzu.add_argument("--maps", default=None, help="Map names, separated by commas (default: all)")
+    p_aerzu.add_argument("--letters", type=float, default=0.0, metavar="MINUTES", help="He mails you a letter every so many minutes")
+    p_aerzu.add_argument("--news", default=None, help="Text file with facts about his training, which he may write about")
+    p_aerzu.add_argument("--minutes", type=float, default=0.0, help="How long he is awake (default: until Ctrl+C)")
+
     p_comp = sub.add_parser("compare", help="Compare the movement with recordings of the original game")
     p_comp.add_argument("demos", nargs="+", help="Demo files of the original game, or folders with them")
     p_comp.add_argument("--engine-bin", required=True, help="Path to gsr_qa_worker")
@@ -727,6 +804,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_hunt(args)
     if args.command == "mail":
         return _cmd_mail(args.action, args.address)
+    if args.command == "aerzu":
+        return _cmd_aerzu(args, list(sys.argv[1:] if argv is None else argv))
     if args.command == "compare":
         return _cmd_compare(args)
     if args.command == "check-bugs":

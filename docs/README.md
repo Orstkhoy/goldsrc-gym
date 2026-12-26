@@ -10,6 +10,7 @@ New here? Start with the [project overview](../README.md) and [Installing](INSTA
 - [Control panel](CONTROL_PANEL.md): watch the bots, judge bugs, create GitHub issues, use a phone
 - [Mail](MAIL.md): get bug reports by mail and answer them with one word
 - [Training](TRAINING.md): the bot that learns to explore real maps, and the one that learns in hunts
+- [Ärzu, the bot with a mind](AERZU.md): the learning bot with a language model inside, live
 - [Exam](EXAM.md): how many old bugs the bots find again
 - [Practice rooms](PRACTICE_ROOMS.md): eight small rooms that need no game files
 - [Video priors](VIDEO_PRIORS.md): an experiment with gameplay videos

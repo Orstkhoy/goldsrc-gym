@@ -70,7 +70,7 @@ Engine = "https://github.com/Orstkhoy/goldsrc-reborn"
 where = ["src"]
 
 [tool.setuptools.package-data]
-goldsrc_gym = ["panel/*.html"]
+goldsrc_gym = ["panel/*.html", "panel/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
