@@ -146,11 +146,14 @@ class OracleTelemetry:
     interaction_count: int = 0
     items_taken_count: int = 0
     platform_jump_loss_ups: float = 0.0
-    # Different crates and breakable brushes since the map was loaded
+    # Different crates, breakable brushes, buttons and doors since the map was loaded
     stuck_crate_count: int = 0
     broken_but_there_count: int = 0
     broke_wrongly_count: int = 0
     did_not_break_count: int = 0
+    dead_button_count: int = 0
+    stopped_mover_count: int = 0
+    left_button_count: int = 0
 
 
 @dataclass(slots=True)

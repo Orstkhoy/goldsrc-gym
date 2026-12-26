@@ -49,10 +49,13 @@ A rule raises an alarm when a measured value is not allowed. Speeds are in Half-
 | `L1_BROKEN_BUT_THERE` | A broken crate or pane still moves or blocks the way |
 | `L1_BROKE_WRONGLY` | Glass breaks that the map marks as unbreakable |
 | `L1_DID_NOT_BREAK` | Something breakable takes no damage from five hits |
+| `L1_DEAD_BUTTON` | A pressed button gets no answer from any door, lift or train behind it within 1.5 seconds plus the delay of the map, or a wheel turns a quarter of its way without everything that hangs on it |
+| `L1_MOVER_STOPPED` | A door, lift or train stands still on its way for 3 seconds, although no player is near |
+| `L1_BUTTON_LEFT_BEHIND` | A lift drives off without the button inside it |
 | `L1_ENGINE_WORKER_CRASH` | The engine stops, or does not answer within 10 seconds |
 | `L1_NAN_OR_INF` | The position or speed of the player is not a valid number |
 
-The three platform rules need a `gsr_qa_worker` that contains [goldsrc-reborn#128](https://github.com/Orstkhoy/goldsrc-reborn/pull/128). The four rules for crates and glass need [goldsrc-reborn#131](https://github.com/Orstkhoy/goldsrc-reborn/pull/131). With an older worker, they stay silent.
+The three platform rules need a `gsr_qa_worker` that contains [goldsrc-reborn#128](https://github.com/Orstkhoy/goldsrc-reborn/pull/128). The four rules for crates and glass need [goldsrc-reborn#131](https://github.com/Orstkhoy/goldsrc-reborn/pull/131), and the three rules for buttons, doors and lifts need [goldsrc-reborn#158](https://github.com/Orstkhoy/goldsrc-reborn/pull/158). With an older worker, they stay silent.
 
 ### Rules that wait for the engine
 
