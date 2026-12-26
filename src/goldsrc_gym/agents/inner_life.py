@@ -16,7 +16,7 @@ from goldsrc_gym.envs.campaign_env import CELL_UNITS
 from goldsrc_gym.envs.map_things import Thing
 from goldsrc_gym.envs.senses import REACH_UNITS, Option, Senses, eyes, reaches, wrap
 from goldsrc_gym.envs.ways import CLIMB, DUCK, FRIEND, HIT, JUMP, USE, Follower, WayBook
-from goldsrc_gym.types import Observation
+from goldsrc_gym.types import LocomotionFlags, Observation
 
 DECISION_S = 0.08
 PATIENCE_S = 14.0  # then a wish that was not reached is given up
@@ -76,10 +76,13 @@ class InnerLife:
         if self.follower is None:
             return None
         eye, yaw, pitch, depth = eyes(obs)
+        flags = int(obs.locomotion_flags)
         step = self.follower.step(
             stem, obs.origin_g.astype(float), self.clock, lambda p: reaches(p, eye, yaw, pitch, depth)[0], pressed_use=pressed_use,
             ladders=[(t.mins, t.maxs) for t in self.senses.things if t.word == "ladder"],
             items=[t.middle for t in self.senses.items],
+            in_air=not flags & (LocomotionFlags.ON_GROUND | LocomotionFlags.ON_LADDER | LocomotionFlags.IN_WATER),
+            in_water=bool(flags & LocomotionFlags.IN_WATER),
         )  # fmt: skip
         if step is None:
             return None

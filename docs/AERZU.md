@@ -54,7 +54,7 @@ A moment later he knows where you walked, jumped, ducked, pressed use and hit so
 - Lessons stay in `lessons/` in his folder, where you can delete them.
 - Recordings of the original Half-Life work too: type `record myrun` in its console, play, and type `stop`. The panel notices new ones by itself and leaves older ones alone. It only reads in the folder of the game.
 
-He follows your way, not your keys. On it, he walks straight, climbs ladders facing the way you faced, and jumps only where you jumped. He picks up what you walked over, for example the crowbar, and hits what you hit. If a door is closed that was open for you, he gets stuck, notices it and looks for another way or a button.
+He follows your way, not your keys. On it, he walks straight, climbs ladders facing the way you faced, and jumps only where you jumped. If you used the long jump module there, he does a long jump. He picks up what you walked over, for example the crowbar, and hits what you hit. If a door is closed that was open for you, he gets stuck, notices it and looks for another way or a button.
 
 `needs.json` in his folder can say which maps come first: `{"needs": [{"map": "t0a0a", "why": "Many ladders."}]}`. Without it, the maps with the most ladders come first.
 

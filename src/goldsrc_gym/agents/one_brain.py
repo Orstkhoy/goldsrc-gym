@@ -96,24 +96,24 @@ def will(option: Option | None, strength: float) -> list[torch.Tensor]:
         return pull
     turn = max(-30.0, min(30.0, option.angle))
     look = max(-12.0, min(12.0, -option.up))  # positive pitch looks down
-    pull[2] -= torch.tensor([abs(v - turn) / 12.0 for v in YAW_DEG])
+    pull[2] -= torch.tensor([abs(v - turn) / (5.0 if option.exact else 12.0) for v in YAW_DEG])
+    pull[3] -= torch.tensor([abs(v - look) / 12.0 for v in PITCH_DEG])
+    if option.usable and option.distance < 90.0 and abs(option.angle) < 30.0:
+        pull[4][USE] += 2.0
+    pull[4][HIT] += 2.5 * option.hit
     if option.exact:
         # No side steps, and turn first. While exploring they are a good habit, but here he would circle around a ladder
         on_course = abs(option.angle) < 35.0
         pull[0] += EXACTLY * torch.tensor([float(v == (1.0 if on_course else 0.0)) for v in FORWARD])
         pull[1] += EXACTLY * torch.tensor([float(v == 0.0) for v in SIDE])
-        pull[4][DUCK] += 3.0 * option.duck
-        pull[4][JUMP] += (1.0 if option.duck else 3.0) if option.jump else -3.0
-        pull[4][JUMP | DUCK] += (3.0 if option.duck else 1.0) if option.jump else -3.0
+        # Exactly one of the keys is right here, and the others would spoil a jump
+        pull[4][JUMP] += 6.0 if option.jump and not option.duck else -3.0
+        pull[4][JUMP | DUCK] += 6.0 if option.jump and option.duck else -3.0
+        pull[4][DUCK] += 4.0 if option.duck and not option.jump else 0.0
     else:
         pull[0] += torch.tensor([v * (1.0 if abs(option.angle) < 50.0 else -0.5) for v in FORWARD])
-    pull[3] -= torch.tensor([abs(v - look) / 12.0 for v in PITCH_DEG])
-    if option.usable and option.distance < 90.0 and abs(option.angle) < 30.0:
-        pull[4][USE] += 2.0
-    pull[4][HIT] += 2.5 * option.hit
-    pull[4][JUMP] += 1.2 * option.jump - 3.0 * option.climb
-    pull[4][JUMP | DUCK] -= 3.0 * option.climb
-    pull[4][DUCK] += 1.2 * option.duck
+        pull[4][JUMP] += 1.2 * option.jump
+        pull[4][DUCK] += 1.2 * option.duck
     return [strength * p for p in pull]
 
 
@@ -121,7 +121,7 @@ def _any_wish(rng: random.Random) -> Option:
     keys, hands = rng.random(), rng.random()
     return Option(
         "", "", (0.0, 0.0, 0.0), rng.uniform(-180.0, 180.0), rng.gauss(0.0, 20.0), rng.expovariate(1.0 / 200.0), rng.random() < 0.7, "",
-        usable=hands < 0.4, hit=hands > 0.85, jump=keys < 0.15, duck=keys > 0.85, climb=0.15 <= keys < 0.3, exact=rng.random() < 0.4,
+        usable=hands < 0.4, hit=hands > 0.85, jump=keys < 0.25, duck=keys > 0.85 or keys < 0.12, climb=0.25 <= keys < 0.35, exact=rng.random() < 0.5,
     )  # fmt: skip
 
 

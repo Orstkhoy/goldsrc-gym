@@ -8,6 +8,7 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import pathlib
+import random
 import struct
 import sys
 import tempfile
@@ -346,13 +347,16 @@ class TestOneBrain(Folder):
         self.assertGreater(moved_by_mind(a, b), 1e-5)  # it was exactly 0 before
 
     def test_the_nerve_learns_to_follow_a_wish(self) -> None:
-        from goldsrc_gym.agents.one_brain import grow_nerve, moved_by_mind, wish_vector
+        from goldsrc_gym.agents.one_brain import _any_wish, grow_nerve, moved_by_mind, will, wish_vector
         from goldsrc_gym.envs.senses import Option
 
         torch = self.torch
         torch.nn.init.orthogonal_(self.brain.actor.weight, 0.5)
         before = {k: v.clone() for k, v in self.brain.state_dict().items()}
-        self.assertLess(grow_nerve(self.brain, steps=1500), 0.1)
+        rng = random.Random(7)
+        pulls = [will(_any_wish(rng), 1.6) for _ in range(400)]
+        size = sum(float((p - p.mean()).abs().mean()) for pull in pulls for p in pull) / (5 * len(pulls))
+        self.assertLess(grow_nerve(self.brain, steps=1500), 0.12 * size, "the nerve does what the teacher does, up to a small rest")
         changed = {k.split(".")[0] for k, v in self.brain.state_dict().items() if not torch.equal(v, before[k])}
         self.assertEqual(changed, {"wish", "nerve"}, "what he could already do stays")
 

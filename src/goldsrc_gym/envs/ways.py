@@ -31,6 +31,7 @@ WAYS_PER_MAP = 6
 NEAR_ENOUGH = 700.0  # a way that is further off cannot be found
 LOST = 260.0
 MIN_FALL = 6  # points
+LONG_JUMP_SPEED = 420.0  # nobody runs that fast
 BESIDE = 128.0  # so far to the side he is still on the way
 STUCK_S = 12.0
 HOP_S = 2.5  # something is in the way, so he tries to hop over it
@@ -63,7 +64,11 @@ def _points(m: np.ndarray) -> np.ndarray:
     jumping = (m["buttons"] & int(ButtonMask.JUMP)) > 0
     takes_off = np.zeros(len(m), dtype=bool)  # the last moment on the ground, because a jump over a gap has to be exact
     takes_off[:-1] = (m["ground"][:-1] > 0) & (m["ground"][1:] == 0) & (jumping[:-1] | jumping[1:])
-    for tick, leaves in zip(m, takes_off):
+    # With the long jump module, a jump while crouching flies much further. So a normal one must not begin with a crouch
+    speed = np.hypot(m["velocity"][:, 0], m["velocity"][:, 1])
+    far = np.zeros(len(m), dtype=bool)
+    far[:-1] = speed[1:] > LONG_JUMP_SPEED
+    for tick, leaves, long_jump in zip(m, takes_off, far):
         here = tick["origin"].astype(float)
         buttons = int(tick["buttons"])
         use = bool(buttons & ButtonMask.USE)
@@ -73,6 +78,8 @@ def _points(m: np.ndarray) -> np.ndarray:
         keys |= HIT * hit
         swings, hitting = hit and not hitting, hit
         if last is None or pressed or swings or leaves or np.linalg.norm(here - last) >= POINT_UNITS:
+            if leaves:
+                keys = keys & ~DUCK | DUCK * bool(long_jump)
             rows.append((*here, float(tick["yaw"]), float(tick["pitch"]), keys | USE * pressed))
             last, keys = here, 0
     return np.array(rows, dtype=np.float32).reshape(-1, 6)
@@ -195,6 +202,7 @@ class Follower:
     def step(
         self, stem: str, here: np.ndarray, clock: float, sees: Callable[[np.ndarray], np.ndarray], *, pressed_use: bool,
         ladders: Sequence[tuple[Sequence[float], Sequence[float]]] = (), items: Sequence[Sequence[float]] = (),
+        in_air: bool = False, in_water: bool = False,
     ) -> Step | None:  # fmt: skip
         """
         `sees` tells which of some points the eyes reach right now. `ladders` are the lowest and highest corners of each,
@@ -250,17 +258,26 @@ class Follower:
             x, y, _ = items[item[1]]
             left = float(np.linalg.norm(np.diff(points[self.index :, :3], axis=0), axis=1).sum())
             return Step(self.way.who, (float(x), float(y), float(here[2]) + 28.0), 0, left)
-        return self._ahead(points, here, sees, gate, ladders, clock)
+        step = self._ahead(points, here, sees, gate, ladders, clock)
+        if in_air or in_water:
+            step.keys = self._keys_off_the_ground(step.keys, in_water)
+        return step
 
-    def _take_off(self, points: np.ndarray, here: np.ndarray) -> bool:
-        """Is this the spot where the person jumped? One decision moves him by 26 units, so the last one before it counts."""
+    def _keys_off_the_ground(self, keys: int, in_water: bool) -> int:
+        """In the air there is nothing to jump from, but crouching lifts the feet onto the edge. In water, both keys swim."""
+        assert self.way is not None
+        now = int(np.bitwise_or.reduce(self.way.points[self.index : self.index + (2 if in_water else 4), 5].astype(int)))
+        return keys & ~(JUMP | DUCK) | now & (JUMP | DUCK if in_water else DUCK)
+
+    def _take_off(self, points: np.ndarray, here: np.ndarray) -> int:
+        """The keys for the jump, if this is the spot where the person jumped. One decision moves him by 26 units, so the last one before it counts."""
         for k in range(max(0, self.index - 1), min(self.index + 4, len(points) - 1)):
             if int(points[k, 5]) & JUMP:
                 ahead = points[k + 1, :2] - points[k, :2]
                 left = float(np.dot(points[k, :2] - here[:2], ahead)) / max(float(np.linalg.norm(ahead)), 1e-6)
                 if -40.0 < left < 12.0:
-                    return True
-        return False
+                    return int(points[k, 5]) & (JUMP | DUCK)
+        return 0
 
     def _item_ahead(self, points: np.ndarray, here: np.ndarray, items: Sequence[Sequence[float]]) -> tuple[int, int] | None:
         """The next thing that the person walked over, for example a crowbar. Without it, the rest of the way may be closed."""
@@ -309,8 +326,8 @@ class Follower:
         # They duck in the air, to get their feet over the edge. On the ground before it, he would only lose speed
         now, soon = (int(np.bitwise_or.reduce(rest[:n, 5].astype(int))) for n in (2, 4))
         takes_off = self._take_off(points, here)
-        keys = now & DUCK if takes_off or not soon & JUMP else 0
-        if takes_off or clock - self._since > HOP_S:
+        keys = takes_off if takes_off else 0 if soon & JUMP else now & DUCK
+        if clock - self._since > HOP_S:
             keys |= JUMP
         if gate == 0 or (gate is not None and np.linalg.norm(rest[gate, :3] - here) < 56.0):
             # Stand here and look where the person looked when they pressed use

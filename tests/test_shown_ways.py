@@ -98,6 +98,20 @@ class TestFollowing(Folder):
         self.assertEqual(jumps[0], 416.0, "390 would be too early for a gap")
         self.assertLessEqual(max(jumps), 450.0)
 
+    def test_in_the_air_he_pulls_up_his_feet_instead_of_jumping(self) -> None:
+        part = walk()
+        part.moments["ground"] = 1
+        part.moments["buttons"][95:125] = int(ButtonMask.JUMP)
+        part.moments["ground"][103:140] = 0
+        part.moments["eye"][106:140] = 12.0
+        self.book.add(ways_of([part], FRIEND))
+        f, at = Follower(self.book), np.array([412.0, 0.0, 0.0])
+        f.step("c1a0", at - (40.0, 0.0, 0.0), 0.0, everything, pressed_use=False)
+        ground = f.step("c1a0", at, 0.1, everything, pressed_use=False)
+        air = f.step("c1a0", at + (0.0, 0.0, 30.0), 0.2, everything, pressed_use=False, in_air=True)
+        assert ground is not None and air is not None
+        self.assertEqual((ground.keys & (JUMP | DUCK), air.keys & (JUMP | DUCK)), (JUMP, DUCK))
+
     def test_he_hops_when_something_is_in_the_way(self) -> None:
         f = self.follow()
         steps = [f.step("c1a0", np.array([200.0, 0.0, 0.0]), k * 1.0, everything, pressed_use=False) for k in range(5)]
