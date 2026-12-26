@@ -61,6 +61,8 @@ Planned as `v0.1.2`.
 - A player who was stuck for a moment can still report a real trap later in the same round. ([#12])
 - An earlier harmless alarm no longer hides a real one from the checks. ([#12])
 - A round is cut after two minutes, so a slow map cannot use up a whole hunt. ([#12])
+- A known bug is no longer announced as new when the first alarm was a bit away from its stored place. ([#24])
+- A known bug that is proven again on another engine build takes the new recording. ([#24])
 
 ## v0.1.1 (2026-12-24)
 
@@ -113,3 +115,4 @@ The first version.
 [#19]: https://github.com/Orstkhoy/goldsrc-gym/pull/19
 [#20]: https://github.com/Orstkhoy/goldsrc-gym/pull/20
 [#21]: https://github.com/Orstkhoy/goldsrc-gym/pull/21
+[#24]: https://github.com/Orstkhoy/goldsrc-gym/pull/24

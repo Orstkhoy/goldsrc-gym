@@ -156,6 +156,10 @@ def hunt(
                     say(f"[THROWN AWAY] {reason}")
                     continue
                 kept = store.add(report)
+                if kept is not report:  # the shortened recording led back to a place that is already stored
+                    result.known_again += 1
+                    say(f"[KNOWN] {kept.title} on {kept.map} happens again")
+                    continue
                 result.new_bugs.append(kept.id)
                 say(f"[BUG] {kept.title} on {kept.map}. {kept.severity}. {kept.escape} {kept.how}.")
                 on_new_bug(kept)
