@@ -31,6 +31,7 @@ WAYS_PER_MAP = 6
 NEAR_ENOUGH = 700.0  # a way that is further off cannot be found
 LOST = 260.0
 MIN_FALL = 6  # points
+AVOID_S, AVOID = 60.0, 160.0  # after he got stuck: how long, and how far around the point he could not reach
 LONG_JUMP_SPEED = 420.0  # nobody runs that fast
 BESIDE = 128.0  # so far to the side he is still on the way
 STUCK_S = 12.0
@@ -176,20 +177,23 @@ class Follower:
         self._on_course = 0.0
         self._been_at: set[int] = set()  # items
         self._done: set[int] = set()
+        self._stuck_at: list[tuple[float, np.ndarray]] = []
         self._wait_until = 0.0
         self.ended = ""  # why the last way was left: the end, or stuck
 
     def forget(self) -> None:
         self.stem, self.way, self.index = "", None, 0
-        self._done, self._wait_until = set(), 0.0
+        self._done, self._stuck_at, self._wait_until = set(), [], 0.0
         self._been_at: set[int] = set()
 
     def _find(self, ways: list[Way], here: np.ndarray, clock: float) -> bool:
         best = None
+        self._stuck_at = [(until, place) for until, place in self._stuck_at if clock < until]
         for k, way in enumerate(ways):
             if id(way) in self._done:
                 continue
             d = np.linalg.norm((way.points[:-2, :3] - here) * (1.0, 1.0, 2.0), axis=1)
+            d[self._avoided(way.points[:-2])] = np.inf
             near = float(d.min())
             if near < NEAR_ENOUGH and (best is None or (way.who != FRIEND, near + 40.0 * k) < best[0]):
                 # Where a way crosses itself, begin with the earlier part
@@ -198,6 +202,13 @@ class Follower:
             return False
         self.way, self.index, self._since, self._on_course = best[1], best[2], clock, clock
         return True
+
+    def _avoided(self, points: np.ndarray) -> np.ndarray:
+        """Which points are close to one that he could not reach a moment ago. There may be a wall between him and them."""
+        no = np.zeros(len(points), dtype=bool)
+        for _, place in self._stuck_at:
+            no |= np.linalg.norm(points[:, :3] - place, axis=1) < AVOID
+        return no
 
     def step(
         self, stem: str, here: np.ndarray, clock: float, sees: Callable[[np.ndarray], np.ndarray], *, pressed_use: bool,
@@ -230,7 +241,9 @@ class Follower:
             d = np.linalg.norm(points[self.index : self.index + 60, :3] - here, axis=1)
         if self.index >= len(points) - 2:
             return self._arrived()
-        reachable = d if gate is None else d[: gate + 1]
+        reachable = np.where(self._avoided(points[self.index : self.index + 60]), np.inf, d)
+        if gate is not None:
+            reachable = reachable[: gate + 1]
         item = self._item_ahead(points, here, items)
         if item is not None and item[0] < len(reachable):
             reachable = reachable[: item[0] + 1]
@@ -249,6 +262,8 @@ class Follower:
                 self.index += 1  # pressing use does nothing here, so go on without it
                 self._since = clock
             else:
+                if clock - self._since > STUCK_S:
+                    self._stuck_at.append((clock + AVOID_S, points[self.index, :3].astype(float)))
                 self.way, self.ended = None, "stuck"
                 self._wait_until = clock + (4.0 if clock - self._since > STUCK_S else 0.5)
                 return None
@@ -288,7 +303,7 @@ class Follower:
                 self._been_at.add(k)
             if k in self._been_at:
                 continue
-            near = np.flatnonzero((np.hypot(off[:, 0], off[:, 1]) < 36.0) & (np.abs(off[:, 2]) < 60.0))
+            near = np.flatnonzero((np.hypot(off[:, 0], off[:, 1]) < 48.0) & (np.abs(off[:, 2]) < 60.0))
             if len(near) and (best is None or near[0] < best[0]):
                 best = (int(near[0]), k)
         return best

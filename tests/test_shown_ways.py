@@ -13,7 +13,7 @@ from goldsrc_gym.envs import classroom
 from goldsrc_gym.envs.classroom import Classroom, Homework
 from goldsrc_gym.envs.demo_file import MOMENT, DemoPart
 from goldsrc_gym.envs.play_file import read_play
-from goldsrc_gym.envs.ways import CLIMB, DUCK, FRIEND, HIT, JUMP, SOMEBODY, STUCK_S, USE, Follower, Step, Way, WayBook, ways_of
+from goldsrc_gym.envs.ways import AVOID, CLIMB, DUCK, FRIEND, HIT, JUMP, SOMEBODY, STUCK_S, USE, Follower, Step, Way, WayBook, ways_of
 from goldsrc_gym.types import ButtonMask
 from test_aerzu import look
 from test_compare_original import recording
@@ -233,6 +233,22 @@ class TestFollowing(Folder):
         self.assertEqual(f.ended, "stuck")
         self.assertIsNone(Follower(self.book).step("c1a0", np.array([0.0, 5000.0, 0.0]), 0.0, everything, pressed_use=False))
         self.assertIsNone(Follower(self.book).step("c1a1", here, 0.0, everything, pressed_use=False))
+
+    def test_after_getting_stuck_he_joins_the_way_somewhere_else(self) -> None:
+        self.book.add(ways_of([walk()], FRIEND))
+        f, here = Follower(self.book), np.array([330.0, 40.0, 0.0])
+        f.step("c1a0", here, 0.0, everything, pressed_use=False)
+        first, clock = f.index, 0.0
+        while f.way is not None:
+            clock += 0.5
+            f.step("c1a0", here, clock, everything, pressed_use=False)
+        goal = self.book.on("c1a0")[0].points[f.index, :3]
+        f.step("c1a0", here, clock + 5.0, everything, pressed_use=False)
+        assert f.way is not None
+        self.assertGreaterEqual(float(np.linalg.norm(f.way.points[f.index, :3] - goal)), AVOID)
+        f = Follower(self.book)
+        f.step("c1a0", here, 0.0, everything, pressed_use=False)
+        self.assertEqual(f.index, first, "somebody who was never stuck begins at the nearest point")
 
     def test_he_can_want_it_and_tells_when_he_is_stuck(self) -> None:
         self.book.add(ways_of([walk()], FRIEND))
