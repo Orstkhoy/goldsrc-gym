@@ -31,6 +31,8 @@ TITLES = {
     "L1_BROKEN_BUT_THERE": "Broken crate or glass is still there",
     "L1_BROKE_WRONGLY": "Unbreakable glass breaks",
     "L1_DID_NOT_BREAK": "Crate or glass does not break",
+    "L1_MAP_LOOP": "Game keeps changing between two maps",
+    "L1_ARMED_AT_START": "Campaign starts with weapons",
 }
 # How far apart two alarms on a moving platform may be and still have the same cause. The jump rules can fire wherever
 # the platform is at that moment. A slide without the jump key belongs to a place on the route, such as a barrier.

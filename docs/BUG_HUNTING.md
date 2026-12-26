@@ -49,6 +49,8 @@ A rule raises an alarm when a measured value is not allowed. Speeds are in Half-
 | `L1_BROKEN_BUT_THERE` | A broken crate or pane still moves or blocks the way |
 | `L1_BROKE_WRONGLY` | Glass breaks that the map marks as unbreakable |
 | `L1_DID_NOT_BREAK` | Something breakable takes no damage from five hits |
+| `L1_MAP_LOOP` | The map changes three times within one second |
+| `L1_ARMED_AT_START` | A new campaign (`c0a0`) starts with weapons |
 | `L1_ENGINE_WORKER_CRASH` | The engine stops, or does not answer within 10 seconds |
 | `L1_NAN_OR_INF` | The position or speed of the player is not a valid number |
 
