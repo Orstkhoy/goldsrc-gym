@@ -102,8 +102,9 @@ def will(option: Option | None, strength: float) -> list[torch.Tensor]:
         on_course = abs(option.angle) < 35.0
         pull[0] += EXACTLY * torch.tensor([float(v == (1.0 if on_course else 0.0)) for v in FORWARD])
         pull[1] += EXACTLY * torch.tensor([float(v == 0.0) for v in SIDE])
-        pull[4][JUMP] += 1.5 if option.jump else -1.5
-        pull[4][JUMP | DUCK] += (1.5 if option.jump else -1.5) + 1.5 * (option.jump and option.duck)
+        pull[4][DUCK] += 3.0 * option.duck
+        pull[4][JUMP] += (1.0 if option.duck else 3.0) if option.jump else -3.0
+        pull[4][JUMP | DUCK] += (3.0 if option.duck else 1.0) if option.jump else -3.0
     else:
         pull[0] += torch.tensor([v * (1.0 if abs(option.angle) < 50.0 else -0.5) for v in FORWARD])
     pull[3] -= torch.tensor([abs(v - look) / 12.0 for v in PITCH_DEG])

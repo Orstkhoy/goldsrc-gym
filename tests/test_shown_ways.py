@@ -47,6 +47,8 @@ class TestWays(Folder):
         part.moments["origin"][200:, 0] += 5000.0  # a loaded game
         part.moments["origin"][250:300] = part.moments["origin"][250]  # waits for half a second
         part.moments["origin"][300:, 0] -= 196.0
+        part.moments["ground"] = 1
+        part.moments["ground"][62:70] = 0
         part.moments["buttons"][60:64] = int(ButtonMask.JUMP)
         part.moments["eye"][80:84] = 12.0
         ways = [w for _, w in ways_of([part], FRIEND)]
@@ -81,18 +83,25 @@ class TestFollowing(Folder):
         self.assertGreater(x, 1000.0)
         self.assertGreater(min(seen[:-5]), 0.0, "always forwards")
 
-    def test_he_jumps_where_the_person_jumped_and_not_before(self) -> None:
+    def test_he_jumps_exactly_where_the_person_took_off(self) -> None:
         part = walk()
-        part.moments["buttons"][100:103] = int(ButtonMask.JUMP)  # at x = 400
+        part.moments["ground"] = 1
+        part.moments["buttons"][95:125] = int(ButtonMask.JUMP)  # pressed a bit before, and held in the air
+        part.moments["ground"][103:140] = 0  # the last moment on the ground is at x = 408
         self.book.add(ways_of([part], FRIEND))
         f, jumps = Follower(self.book), []
-        for k in range(40):
-            step = f.step("c1a0", np.array([20.0 * k, 0.0, 0.0]), k * DECISION_S, everything, pressed_use=False)
+        for k in range(30):
+            step = f.step("c1a0", np.array([26.0 * k, 0.0, 0.0]), k * DECISION_S, everything, pressed_use=False)
             assert step is not None
             if step.keys & JUMP:
-                jumps.append(20.0 * k)
-        self.assertGreaterEqual(min(jumps), 350.0)
+                jumps.append(26.0 * k)
+        self.assertEqual(jumps[0], 416.0, "390 would be too early for a gap")
         self.assertLessEqual(max(jumps), 450.0)
+
+    def test_he_hops_when_something_is_in_the_way(self) -> None:
+        f = self.follow()
+        steps = [f.step("c1a0", np.array([200.0, 0.0, 0.0]), k * 1.0, everything, pressed_use=False) for k in range(5)]
+        self.assertEqual([bool(s and s.keys & JUMP) for s in steps], [False, False, False, True, True])
 
     def test_the_last_step_of_a_long_leap_ends_the_way(self) -> None:
         f = self.follow()

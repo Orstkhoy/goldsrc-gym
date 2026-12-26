@@ -87,8 +87,9 @@ class Classroom:
             return {**self._lesson, "can_teach": False}
 
     def _last_map(self) -> str | None:
-        last = (read_json(self._file) or {}).get("map")
-        return last if last in self.maps else None
+        """Where the last lesson really began. Somebody can also change the map in the console of the game."""
+        maps = (read_json(self._file) or {}).get("maps")
+        return maps[0] if isinstance(maps, list) and maps and maps[0] in self.maps else None
 
     def begin(self, *, again: bool = False) -> bool:
         """The next map, or once more the one of the last lesson, for example to show the way out of a gap."""
