@@ -14,9 +14,11 @@ Planned as `v0.1.2`.
 - `goldsrc-gym check-bugs` replays all stored bugs on another engine build. ([#9])
 - The bots notice when a moving platform makes the player slide, or when a jump on it throws the player off. This needs a `gsr_qa_worker` that measures slides. ([#17])
 - The bots notice crates that cannot be moved, broken things that are still there, unbreakable glass that breaks, and breakable things that do not break. This needs a `gsr_qa_worker` that measures it. ([#18])
+- The bots notice buttons and wheels that work while nothing behind them moves, doors, lifts and trains that stop on their way, and lifts that drive off without their button. This needs a `gsr_qa_worker` that measures it. ([#23])
 - The bots notice when the game keeps changing between two maps, and when a new campaign starts with weapons. ([#25])
+- A new kind of player walks up to crates, buttons, wheels and doors and pulls, pushes, holds and hits them. ([#26])
 - `goldsrc-gym compare` repeats what a person did in the original game and shows which kinds of movement the engine gets wrong. It needs a recording and a `gsr_qa_worker` that can place the player. ([#20])
-- `goldsrc-gym exam` puts ten old engine bugs back into a private engine copy and counts how many the bots find again. The first score is 0 of 10. ([#12])
+- `goldsrc-gym exam` puts ten old engine bugs back into a private engine copy and counts how many the bots find again. The first score is 0 of 10. The old bugs fit the code of GoldSrc Reborn `v0.11.4.3`. ([#12], [#22])
 
 **Learning**
 
@@ -62,6 +64,8 @@ Planned as `v0.1.2`.
 - A player who was stuck for a moment can still report a real trap later in the same round. ([#12])
 - An earlier harmless alarm no longer hides a real one from the checks. ([#12])
 - A round is cut after two minutes, so a slow map cannot use up a whole hunt. ([#12])
+- A known bug is no longer announced as new when the first alarm was a bit away from its stored place. ([#24])
+- A known bug that is proven again on another engine build takes the new recording. ([#24])
 
 ## v0.1.1 (2026-12-24)
 
@@ -114,4 +118,8 @@ The first version.
 [#19]: https://github.com/Orstkhoy/goldsrc-gym/pull/19
 [#20]: https://github.com/Orstkhoy/goldsrc-gym/pull/20
 [#21]: https://github.com/Orstkhoy/goldsrc-gym/pull/21
+[#22]: https://github.com/Orstkhoy/goldsrc-gym/pull/22
+[#23]: https://github.com/Orstkhoy/goldsrc-gym/pull/23
+[#24]: https://github.com/Orstkhoy/goldsrc-gym/pull/24
 [#25]: https://github.com/Orstkhoy/goldsrc-gym/pull/25
+[#26]: https://github.com/Orstkhoy/goldsrc-gym/pull/26

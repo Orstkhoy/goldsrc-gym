@@ -31,6 +31,9 @@ TITLES = {
     "L1_BROKEN_BUT_THERE": "Broken crate or glass is still there",
     "L1_BROKE_WRONGLY": "Unbreakable glass breaks",
     "L1_DID_NOT_BREAK": "Crate or glass does not break",
+    "L1_DEAD_BUTTON": "Button or wheel moves nothing",
+    "L1_MOVER_STOPPED": "Door, lift or train stops on its way",
+    "L1_BUTTON_LEFT_BEHIND": "Lift leaves its button behind",
     "L1_MAP_LOOP": "Game keeps changing between two maps",
     "L1_ARMED_AT_START": "Campaign starts with weapons",
 }
@@ -178,15 +181,21 @@ class BugStore:
         return next((r for r in self.all() if r.same_bug(rule, map_stem, at)), None)
 
     def add(self, report: BugReport) -> BugReport:
-        """Store a new bug, or count another sighting of a known one and keep the shorter recording."""
+        """
+        Store a new bug, or count another sighting of a known one and return that one.
+
+        A known bug keeps the shorter recording. After an engine change it takes the new one, because the old one may
+        no longer lead to the bug.
+        """
         known = self.find(report.rule, report.map, report.at)
         if known is None:
             self._save(report)
             return report
         known.seen += 1
-        if len(report.trace) < len(known.trace):
+        if report.engine_build != known.engine_build or len(report.trace) < len(known.trace):
             known.trace, known.start_map, known.engine_build = report.trace, report.start_map, report.engine_build
-            known.needed_actions = report.needed_actions
+            known.needed_actions, known.original_actions = report.needed_actions, report.original_actions
+            known.severity, known.escape, known.replays = report.severity, report.escape, report.replays
         self._save(known)
         return known
 

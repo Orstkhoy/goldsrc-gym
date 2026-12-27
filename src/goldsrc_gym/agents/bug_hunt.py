@@ -12,7 +12,7 @@ from typing import Protocol
 
 import numpy as np
 
-from goldsrc_gym.agents.players import Chooser, mixed_player, play, random_player, scripted_player
+from goldsrc_gym.agents.players import Chooser, curious_player, mixed_player, play, random_player, scripted_player
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.bug_lab import BugLab, engine_build_id
 from goldsrc_gym.envs.bug_store import BugReport, BugStore
@@ -105,7 +105,9 @@ def hunt(
                     seconds_left=max(0.0, seconds - (time.perf_counter() - started)),
                 )
             env = CampaignEnv(pool, episode_steps=episode_steps, live=live, atlas=atlas)
-            players = {"script": scripted_player(round_seed), "random": random_player(round_seed)}
+            players = {
+                "script": scripted_player(round_seed), "random": random_player(round_seed), "hands": curious_player(round_seed),
+            }
             if policy is not None:
                 players["trained"] = policy(round_seed)
             if learner is not None:
@@ -156,6 +158,10 @@ def hunt(
                     say(f"[THROWN AWAY] {reason}")
                     continue
                 kept = store.add(report)
+                if kept is not report:  # the shortened recording led back to a place that is already stored
+                    result.known_again += 1
+                    say(f"[KNOWN] {kept.title} on {kept.map} happens again")
+                    continue
                 result.new_bugs.append(kept.id)
                 say(f"[BUG] {kept.title} on {kept.map}. {kept.severity}. {kept.escape} {kept.how}.")
                 on_new_bug(kept)

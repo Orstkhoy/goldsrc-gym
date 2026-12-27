@@ -1,4 +1,4 @@
-"""The alarms for crates and breakable things: when they must ring, and when they must stay quiet."""
+"""The alarms for crates, breakable things, buttons and lifts: when they must ring, and when they must stay quiet."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import unittest
 from goldsrc_gym import ActionCmd, BugFinding, EngineWorkerConfig, EngineWorkerPool
 from goldsrc_gym.envs.bug_lab import BugLab
 from goldsrc_gym.envs.bug_store import TITLES, BugReport
-from goldsrc_gym.oracle.watchdogs import CRATES_AND_GLASS, BugWatchdogSuite
+from goldsrc_gym.oracle.watchdogs import MAP_OBJECTS, BugWatchdogSuite
 from goldsrc_gym.protocol.shm_layout import SharedMemorySlotBuffer
 
 STUCK = "L1_CRATE_STUCK"
@@ -53,7 +53,7 @@ class TestAlarm(unittest.TestCase):
     def _rules(self, stem: str = "c1a2", **counters: int) -> list[str]:
         slot = self.buffer.slot
         slot.map_stem = stem.encode()
-        for _, name, _ in CRATES_AND_GLASS:
+        for _, name, _ in MAP_OBJECTS:
             setattr(slot, name, counters.get(name, 0))
         found = self.suite.evaluate(self.buffer.read_observation(), self.buffer.read_oracle_telemetry(), PUSH, 0)
         return [f.rule_id for f in found]
@@ -62,7 +62,7 @@ class TestAlarm(unittest.TestCase):
         self.assertEqual([self._rules() for _ in range(5)], [[]] * 5)
 
     def test_every_counter_has_its_own_alarm_and_title(self) -> None:
-        for rule, counter, _ in CRATES_AND_GLASS:
+        for rule, counter, _ in MAP_OBJECTS:
             self.suite.reset()
             self.assertEqual(self._rules(**{counter: 1}), [rule])
             self.assertIn(rule, TITLES)

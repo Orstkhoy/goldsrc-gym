@@ -106,7 +106,9 @@ class QaShmSlot(ctypes.LittleEndianStructure):
         ("broken_but_there_count", ctypes.c_uint32),
         ("broke_wrongly_count", ctypes.c_uint32),
         ("did_not_break_count", ctypes.c_uint32),
-        ("reserved_oracle", ctypes.c_uint32 * 3),
+        ("dead_button_count", ctypes.c_uint32),
+        ("stopped_mover_count", ctypes.c_uint32),
+        ("left_button_count", ctypes.c_uint32),
         # 5. Cache-Aligned Sensory Tensors [320 .. 67135]
         ("ray_depth_q16", (ctypes.c_uint16 * RAY_W) * RAY_H),
         ("ray_mat_entity", (ctypes.c_uint8 * RAY_W) * RAY_H),
@@ -225,6 +227,9 @@ class SharedMemorySlotBuffer:
             broken_but_there_count=int(self.slot.broken_but_there_count),
             broke_wrongly_count=int(self.slot.broke_wrongly_count),
             did_not_break_count=int(self.slot.did_not_break_count),
+            dead_button_count=int(self.slot.dead_button_count),
+            stopped_mover_count=int(self.slot.stopped_mover_count),
+            left_button_count=int(self.slot.left_button_count),
         )
 
     def close(self) -> None:
