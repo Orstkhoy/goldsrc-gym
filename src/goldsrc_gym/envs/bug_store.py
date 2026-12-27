@@ -34,6 +34,8 @@ TITLES = {
     "L1_DEAD_BUTTON": "Button or wheel moves nothing",
     "L1_MOVER_STOPPED": "Door, lift or train stops on its way",
     "L1_BUTTON_LEFT_BEHIND": "Lift leaves its button behind",
+    "L1_MAP_LOOP": "Game keeps changing between two maps",
+    "L1_ARMED_AT_START": "Campaign starts with weapons",
 }
 # How far apart two alarms on a moving platform may be and still have the same cause. The jump rules can fire wherever
 # the platform is at that moment. A slide without the jump key belongs to a place on the route, such as a barrier.

@@ -53,6 +53,8 @@ A rule raises an alarm when a measured value is not allowed. Speeds are in Half-
 | `L1_DEAD_BUTTON` | A pressed button gets no answer from any door, lift or train behind it within 1.5 seconds plus the delay of the map, or a wheel turns a quarter of its way without everything that hangs on it |
 | `L1_MOVER_STOPPED` | A door, lift or train stands still on its way for 3 seconds, although no player is near |
 | `L1_BUTTON_LEFT_BEHIND` | A lift drives off without the button inside it |
+| `L1_MAP_LOOP` | The map changes three times within one second |
+| `L1_ARMED_AT_START` | A new campaign (`c0a0`) starts with weapons |
 | `L1_ENGINE_WORKER_CRASH` | The engine stops, or does not answer within 10 seconds |
 | `L1_NAN_OR_INF` | The position or speed of the player is not a valid number |
 

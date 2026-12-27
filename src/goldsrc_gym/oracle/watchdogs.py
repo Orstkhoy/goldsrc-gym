@@ -7,6 +7,7 @@ Layer 2 (Render & HUD): False HDR emissive crates, missing scoped HUD quads, and
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 import numpy as np
 
@@ -31,6 +32,9 @@ MAP_OBJECTS = (
     ("L1_BUTTON_LEFT_BEHIND", "left_button_count", "Lift drove off without its button"),
 )
 
+# The first map of a new campaign. The first weapon lies some maps later
+CAMPAIGN_START = "c0a0"
+
 
 @dataclass(slots=True)
 class WatchdogThresholds:
@@ -39,6 +43,9 @@ class WatchdogThresholds:
     max_platform_drift_ups: float = 40.0
     # The engine measures a slide over the last 25 ticks, so a jump key let go a moment ago still counts
     jump_key_ticks: int = 32
+    # Nobody walks through three map changes in one second
+    map_loop_changes: int = 3
+    map_loop_ticks: int = 100
     max_unresponsive_use_streak: int = 50
     max_non_lamp_emissive_hdr: float = 4.0
 
@@ -53,6 +60,8 @@ class BugWatchdogSuite:
         self._prev_npc_timeout = 0
         self._ticks_since_jump_key = 1 << 30
         self._objects: dict[str, tuple[str, int]] = {}  # rule: the map and its counter
+        self._changes_seen = 0
+        self._map_changes: deque[int] = deque(maxlen=self.thresholds.map_loop_changes)  # the ticks of the last map changes
         self._emitted_rules: set[tuple[str, str]] = set()
 
     def reset(self) -> None:
@@ -60,6 +69,8 @@ class BugWatchdogSuite:
         self._prev_npc_timeout = 0
         self._ticks_since_jump_key = 1 << 30
         self._objects.clear()
+        self._changes_seen = 0
+        self._map_changes.clear()
         self._emitted_rules.clear()
 
     def evaluate(
@@ -160,6 +171,17 @@ class BugWatchdogSuite:
                 # Another object, another alarm
                 self._emitted_rules.discard((telemetry.map_stem, rule))
                 emit(rule, 1, "high", summary, count=count)
+
+        tick, changes, limits = telemetry.total_sim_ticks, telemetry.level_transition_count, self.thresholds
+        if changes < self._changes_seen:  # a new game
+            self._map_changes.clear()
+        self._map_changes.extend([tick] * min(max(0, changes - self._changes_seen), limits.map_loop_changes))
+        self._changes_seen = changes
+        if len(self._map_changes) == limits.map_loop_changes and tick - self._map_changes[0] <= limits.map_loop_ticks:
+            emit("L1_MAP_LOOP", 1, "critical", "The game keeps changing back and forth between two maps", changes=changes)
+
+        if telemetry.map_stem == CAMPAIGN_START and changes == 0 and obs.owned_weapons_mask:
+            emit("L1_ARMED_AT_START", 1, "high", "A new campaign starts with weapons", weapons=f"{obs.owned_weapons_mask:b}".count("1"))
 
         if telemetry.use_attempt_no_effect_streak >= self.thresholds.max_unresponsive_use_streak:
             emit(

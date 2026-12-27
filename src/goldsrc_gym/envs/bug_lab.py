@@ -213,6 +213,10 @@ class BugLab:
             severity = "The player is moved against their will"
         elif finding.rule_id in {rule for rule, *_ in MAP_OBJECTS}:
             severity = "Something on the map does not work"
+        elif finding.rule_id == "L1_MAP_LOOP":
+            severity = "The player cannot continue"
+        elif finding.rule_id == "L1_ARMED_AT_START":
+            severity = "The game starts wrong"
         elif finding.rule_id == STUCK:
             on_stage("trying to escape")
             freed, players, slowest = self.try_to_escape(short)
