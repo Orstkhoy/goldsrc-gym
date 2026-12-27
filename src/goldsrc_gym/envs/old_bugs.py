@@ -17,6 +17,7 @@ MARK = "GSR_EXAM_MARK"
 START = "GSR_EXAM_START"
 
 _SIM = "engine/world/src/world_simulation.cpp"
+_TOUCH = "engine/world/src/world_sim_interaction.cpp"
 _LOAD = "engine/world/src/world_sim_load.cpp"
 _BRUSHES = "engine/world/src/world_sim_load_brushes.cpp"
 _TRIGGERS = "engine/world/src/world_sim_triggers.cpp"
@@ -73,6 +74,7 @@ inline std::vector<int>& leaving_parts_behind() {
 
 _INCLUDE_AFTER = {
     _SIM: '#include "world_sim_internal.hpp"\n',
+    _TOUCH: '#include "world_sim_internal.hpp"\n',
     _LOAD: '#include "world_sim_internal.hpp"\n',
     _BRUSHES: '#include "world_sim_internal.hpp"\n',
     _TRIGGERS: '#include "world_sim_internal.hpp"\n',
@@ -144,13 +146,8 @@ OLD_BUGS = (
                 "            const f32 ang",
             ),
             Edit(
-                _STATE,
-                "            std::abs(mover_rotation_deg(ent, ent.progress)) > 0.5f;\n        u8 nav_flags",
-                "            std::abs(mover_rotation_deg(ent, ent.progress)) > 0.5f && !exam::on(13);\n        u8 nav_flags",
-            ),
-            Edit(
                 _SIM,
-                "    // Auto-trigger unnamed scripted_sequence when player enters m_flRadius\n",
+                "    trigger_nearby_sequences(player_origin_goldsrc);\n    step_npcs(frame);\n",
                 "    if (exam::on(13)) {\n"
                 "        for (const auto& ent : entities_) {\n"
                 "            if (ent.killed || !ent.solid || ent.kind != BrushEntityKind::DoorRotating || std::abs(ent.rot_axis.z) > 0.5f ||\n"
@@ -166,7 +163,7 @@ OLD_BUGS = (
                 "            }\n"
                 "        }\n"
                 "    }\n"
-                "    // Auto-trigger unnamed scripted_sequence when player enters m_flRadius\n",
+                "    trigger_nearby_sequences(player_origin_goldsrc);\n    step_npcs(frame);\n",
             ),
         ),
         exact=True,
@@ -221,15 +218,10 @@ OLD_BUGS = (
         ("t0a0a",),
         (
             Edit(
-                _SIM,
-                "                    if (std::abs(dst.progress - target_prog) > 1e-5f) {\n"
-                "                        const Vec3 old_ofs = current_offset_goldsrc(dst);\n",
-                "                    if (exam::on(46)) {\n"
-                "                        exam::happened();\n"
-                "                        continue;\n"
-                "                    }\n"
-                "                    if (std::abs(dst.progress - target_prog) > 1e-5f) {\n"
-                "                        const Vec3 old_ofs = current_offset_goldsrc(dst);\n",
+                _TOUCH,
+                "        if (std::abs(dst.progress - target_prog) > 1e-5f) {\n            const Vec3 old_ofs = current_offset_goldsrc(dst);\n",
+                "        if (exam::on(46)) {\n            exam::happened();\n            return;\n        }\n"
+                "        if (std::abs(dst.progress - target_prog) > 1e-5f) {\n            const Vec3 old_ofs = current_offset_goldsrc(dst);\n",
             ),
         ),
         exact=False,
@@ -320,11 +312,11 @@ OLD_BUGS = (
         ("c0a0",),
         (
             Edit(
-                _SIM,
-                "                if (!ent.changelevel_use_only && !ent.suppressed_until_exit && changelevel_cooldown_ <= 0.0f) {\n",
-                "                const bool held_back = ent.suppressed_until_exit || changelevel_cooldown_ > 0.0f;\n"
-                "                if (exam::on(812) && held_back && !ent.changelevel_use_only) exam::happened();\n"
-                "                if (!ent.changelevel_use_only && (!held_back || exam::on(812))) {\n",
+                _TOUCH,
+                "        if (!ent.changelevel_use_only && !ent.suppressed_until_exit && changelevel_cooldown_ <= 0.0f) {\n",
+                "        const bool held_back = ent.suppressed_until_exit || changelevel_cooldown_ > 0.0f;\n"
+                "        if (exam::on(812) && held_back && !ent.changelevel_use_only) exam::happened();\n"
+                "        if (!ent.changelevel_use_only && (!held_back || exam::on(812))) {\n",
             ),
         ),
         label="v0.8.12 a",
