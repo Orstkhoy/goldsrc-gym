@@ -173,6 +173,23 @@ class TestHunt(WithFaultyEngine):
         self.assertEqual(len(store.all()), known + len(second.new_bugs))
         self.assertTrue(any(line.startswith("[BUG]") for line in said))
 
+    def test_known_bug_is_not_announced_as_new(self) -> None:
+        """The first alarm can be far from the stored place, while the shortened recording leads right to it."""
+        store = BugStore(self.dir / "bugs")
+        known = store.add(report(map="slowmap", at=(5000.0, 0.0, 0.0), verdict="real"))
+        told: list[str] = []
+        proven = report(map="slowmap", at=(5010.0, 0.0, 0.0))
+        with unittest.mock.patch("goldsrc_gym.agents.bug_hunt.BugLab.examine", return_value=proven):
+            result = hunt(
+                self._config(), ["slowmap"], store, seconds=0.1, workers=4, episode_steps=20, say=lambda _: None,
+                on_new_bug=lambda found: told.append(found.id),
+            )
+        self.assertGreaterEqual(result.known_again, 1)
+        self.assertEqual((told, result.new_bugs), ([], []), "a known bug sends no mail")
+        (kept,) = store.all()
+        self.assertEqual((kept.id, kept.verdict), (known.id, "real"))
+        self.assertGreater(kept.seen, 1, "it is still counted")
+
     def test_crawling_map_does_not_eat_the_whole_night(self) -> None:
         with unittest.mock.patch("goldsrc_gym.agents.bug_hunt.ROUND_SECONDS", 0.3):
             result = hunt(
@@ -213,6 +230,15 @@ class TestInbox(unittest.TestCase):
         bugs = {(b.rule, round(b.at[0])): b for b in self.store.all()}
         self.assertEqual(len(bugs), 3)
         self.assertEqual((bugs[STUCK, 1257].seen, len(bugs[STUCK, 1257].trace)), (2, 1))
+
+    def test_known_bug_takes_the_recording_that_works_on_the_newer_engine(self) -> None:
+        old = self.store.add(report(engine_build="old", trace=[action(1.0)], verdict="real"))
+        longer = [action(1.0)] * 3
+        self.store.add(report(engine_build="new", trace=longer, severity="The player is held up", replays="3 of 3"))
+        kept = self.store.get(old.id)
+        assert kept is not None
+        self.assertEqual((kept.engine_build, len(kept.trace), kept.severity), ("new", 3, "The player is held up"))
+        self.assertEqual((kept.verdict, kept.seen), ("real", 2), "a new sighting never changes what a person said")
 
     def test_verdicts_measure_trust_and_survive_new_sightings(self) -> None:
         a, b = self.store.add(report()), self.store.add(report(map="c1a1"))

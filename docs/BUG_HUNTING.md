@@ -94,7 +94,7 @@ flowchart TD
 
 ### Known bugs
 
-An alarm with the same rule on the same map within 128 units of a stored bug counts as the same bug. The three platform rules use the wider distances from above. A known bug is counted as seen again and is not reported twice.
+An alarm with the same rule on the same map within 128 units of a stored bug counts as the same bug. The three platform rules use the wider distances from above. A known bug is counted as seen again and is not reported twice. If the hunt runs on another engine build and proves the bug again, the report takes the new recording, because the old one may no longer lead to the bug. Your verdict stays.
 
 ### Files of a report
 
