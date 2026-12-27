@@ -18,6 +18,7 @@ The engines are shared evenly between these players:
 
 - **Script:** runs forward, turns at walls and presses the use key now and then.
 - **Random input:** makes random choices and holds each one for a moment.
+- **Curious hands:** explores like the script, but walks up to crates, buttons, wheels and doors. It pulls, pushes, holds and hits them, then moves on.
 - **Learning bot:** [learns from every hunt](TRAINING.md#the-bot-that-learns-in-hunts). It needs PyTorch.
 - **Trained policy:** only with `--policy`. It plays as it was trained and does not learn further.
 

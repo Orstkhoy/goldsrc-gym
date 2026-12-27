@@ -12,7 +12,7 @@ from typing import Protocol
 
 import numpy as np
 
-from goldsrc_gym.agents.players import Chooser, mixed_player, play, random_player, scripted_player
+from goldsrc_gym.agents.players import Chooser, curious_player, mixed_player, play, random_player, scripted_player
 from goldsrc_gym.envs.atlas import Atlas
 from goldsrc_gym.envs.bug_lab import BugLab, engine_build_id
 from goldsrc_gym.envs.bug_store import BugReport, BugStore
@@ -105,7 +105,9 @@ def hunt(
                     seconds_left=max(0.0, seconds - (time.perf_counter() - started)),
                 )
             env = CampaignEnv(pool, episode_steps=episode_steps, live=live, atlas=atlas)
-            players = {"script": scripted_player(round_seed), "random": random_player(round_seed)}
+            players = {
+                "script": scripted_player(round_seed), "random": random_player(round_seed), "hands": curious_player(round_seed),
+            }
             if policy is not None:
                 players["trained"] = policy(round_seed)
             if learner is not None:
