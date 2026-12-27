@@ -18,7 +18,7 @@ Planned as `v0.1.2`.
 - The bots notice when the game keeps changing between two maps, and when a new campaign starts with weapons. ([#25])
 - A new kind of player walks up to crates, buttons, wheels and doors and pulls, pushes, holds and hits them. ([#26])
 - `goldsrc-gym compare` repeats what a person did in the original game and shows which kinds of movement the engine gets wrong. It needs a recording and a `gsr_qa_worker` that can place the player. ([#20])
-- `goldsrc-gym exam` puts ten old engine bugs back into a private engine copy and counts how many the bots find again. The first score is 0 of 10. The old bugs fit the code of GoldSrc Reborn `v0.11.4.3`. ([#12], [#22])
+- `goldsrc-gym exam` puts ten old engine bugs back into a private engine copy and counts how many the bots find again. The first score is 0 of 10. The old bugs fit the code of GoldSrc Reborn `v0.11.4.4`. ([#12], [#22], [#27])
 
 **Learning**
 
@@ -123,3 +123,4 @@ The first version.
 [#24]: https://github.com/Orstkhoy/goldsrc-gym/pull/24
 [#25]: https://github.com/Orstkhoy/goldsrc-gym/pull/25
 [#26]: https://github.com/Orstkhoy/goldsrc-gym/pull/26
+[#27]: https://github.com/Orstkhoy/goldsrc-gym/pull/27
