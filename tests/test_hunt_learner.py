@@ -51,9 +51,9 @@ class TestHuntWithLearner(WithFaultyEngine):
             self._config(), ["testmap"], BugStore(self.dir / "bugs"), seconds=60.0, rounds=2, workers=6, episode_steps=8,
             learner=notes, say=lambda _: None,
         )
-        self.assertEqual(notes.seats, [(2, 3), (2, 3)], "every third engine, after the script and random input")
+        self.assertEqual(notes.seats, [(3, 4), (3, 4)], "every fourth engine, after the players who never learn")
         self.assertEqual([n for n, _ in notes.lessons], [8, 16], "it sees the outcome of every decision")
-        self.assertEqual({k: len(v) for k, v in result.places.items()}, {"script": 2, "random": 2, "learner": 2})
+        self.assertEqual({k: len(v) for k, v in result.places.items()}, {"script": 2, "random": 2, "hands": 2, "learner": 2})
 
     def test_failed_map_gives_no_lesson(self) -> None:
         notes = Notes()
