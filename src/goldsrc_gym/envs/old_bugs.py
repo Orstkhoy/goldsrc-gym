@@ -21,6 +21,7 @@ _LOAD = "engine/world/src/world_sim_load.cpp"
 _BRUSHES = "engine/world/src/world_sim_load_brushes.cpp"
 _TRIGGERS = "engine/world/src/world_sim_triggers.cpp"
 _STATE = "engine/world/src/world_sim_state.cpp"
+_TRAINS = "engine/world/src/world_sim_trains.cpp"
 _CRATES = "engine/world/src/world_sim_pushables.cpp"
 _FRAME = "engine/runtime/src/engine_frame.cpp"
 _MAP_LOAD = "engine/runtime/src/engine_world_load.cpp"
@@ -76,6 +77,7 @@ _INCLUDE_AFTER = {
     _BRUSHES: '#include "world_sim_internal.hpp"\n',
     _TRIGGERS: '#include "world_sim_internal.hpp"\n',
     _STATE: '#include "world_sim_internal.hpp"\n',
+    _TRAINS: '#include "world_sim_internal.hpp"\n',
     _CRATES: '#include "world_sim_internal.hpp"\n',
     _FRAME: '#include "engine_internal.hpp"\n',
     _MAP_LOAD: '#include "engine_internal.hpp"\n',
@@ -143,8 +145,8 @@ OLD_BUGS = (
             ),
             Edit(
                 _STATE,
-                "            std::abs(ent.travel_distance * ent.progress) > 0.5f;\n        u8 nav_flags",
-                "            std::abs(ent.travel_distance * ent.progress) > 0.5f && !exam::on(13);\n        u8 nav_flags",
+                "            std::abs(mover_rotation_deg(ent, ent.progress)) > 0.5f;\n        u8 nav_flags",
+                "            std::abs(mover_rotation_deg(ent, ent.progress)) > 0.5f && !exam::on(13);\n        u8 nav_flags",
             ),
             Edit(
                 _SIM,
@@ -190,9 +192,12 @@ OLD_BUGS = (
         (
             Edit(
                 _FRAME,
-                "            if (cmd.jump && dt > 1e-4f) {\n",
-                "            if (exam::on(cmd.jump ? 813 : 37)) exam::happened();\n"
-                "            if (((cmd.jump && !exam::on(813)) || exam::on(37)) && dt > 1e-4f) {\n",
+                "        player_.ride(ground_entity_id, {carry.x * inv_dt, carry.y * inv_dt, carry.z * inv_dt});\n",
+                "        player_.ride(ground_entity_id, {carry.x * inv_dt, carry.y * inv_dt, carry.z * inv_dt});\n"
+                "        if (exam::on(37)) {\n"
+                "            if (math::dot(carry, carry) > 1e-6f) exam::happened();\n"
+                "            player_.set_base_velocity_goldsrc({carry.x * inv_dt, carry.y * inv_dt, carry.z * inv_dt});\n"
+                "        }\n",
             ),
         ),
     ),
@@ -254,11 +259,11 @@ OLD_BUGS = (
         (
             Edit(
                 _CRATES,
-                "                if (use_pressed && dt > 0.0f) {\n",
+                "                if (use_pressed && dt > 0.0f && ent.id != stands_on) {\n",
                 "                if (exam::on(63) && use_pressed && player_dx * player_dx + player_dy * player_dy > 1e-4f) {\n"
                 "                    exam::happened();\n"
                 "                }\n"
-                "                if (use_pressed && dt > 0.0f && !exam::on(63)) {\n",
+                "                if (use_pressed && dt > 0.0f && ent.id != stands_on && !exam::on(63)) {\n",
             ),
             Edit(
                 _CRATES,
@@ -295,16 +300,16 @@ OLD_BUGS = (
                 "                child.parent_mover_id = mover.id;\n",
             ),
             Edit(
-                _SIM,
-                "    // Issue #64: Carry buttons attached to moving elevators/platforms with their parent mover.\n",
+                _TRAINS,
+                "void WorldSimulation::sync_parented_children() {\n",
+                "void WorldSimulation::sync_parented_children() {\n"
                 "    for (const int id : exam::leaving_parts_behind()) {\n"
                 "        for (const auto& mover : entities_) {\n"
                 "            if (mover.id != id || mover.killed) continue;\n"
                 "            const Vec3 d = mover.frame_delta;\n"
                 "            if (d.x * d.x + d.y * d.y + d.z * d.z > 1e-6f) exam::happened();\n"
                 "        }\n"
-                "    }\n"
-                "    // Issue #64: Carry buttons attached to moving elevators/platforms with their parent mover.\n",
+                "    }\n",
             ),
         ),
         exact=False,
@@ -328,7 +333,18 @@ OLD_BUGS = (
         813,
         "Jumping in the moving tram throws the player off it",
         ("c0a0",),
-        (),  # its switch is part of the edit of #37, which is about the same line
+        (
+            Edit(
+                _FRAME,
+                "        if (player_.is_noclip() || player_.is_on_ladder() || player_.water_level() >= 2) {\n"
+                "            player_.ride(0, {});\n",
+                "        const Vec3 tram_moves = world_sim_.entity_frame_delta(player_.ride_entity());\n"
+                "        const bool thrown_off = exam::on(813) && math::dot(tram_moves, tram_moves) > 1e-6f;\n"
+                "        if (thrown_off) exam::happened();\n"
+                "        if (thrown_off || player_.is_noclip() || player_.is_on_ladder() || player_.water_level() >= 2) {\n"
+                "            player_.ride(0, {});\n",
+            ),
+        ),
         label="v0.8.12 b",
     ),
 )
