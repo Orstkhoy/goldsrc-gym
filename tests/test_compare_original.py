@@ -11,10 +11,11 @@ import unittest
 
 import numpy as np
 
-from goldsrc_gym import EngineWorkerConfig
+from goldsrc_gym import EngineWorkerConfig, EngineWorkerPool
 from goldsrc_gym.agents.compare_original import compare, find_demos, report, save
 from goldsrc_gym.envs.demo_file import MOMENT, read_demo
 from goldsrc_gym.oracle.movement import STEP, judge
+from goldsrc_gym.types import ActionCmd
 
 DUCK, FORWARD = 4, 8
 
@@ -53,6 +54,8 @@ WORLD = textwrap.dedent(
             x, y = x + vx * s.fixed_dt, y + vy * s.fixed_dt
             s.velocity_g[0], s.velocity_g[1] = vx, vy
         s.origin_g[0], s.origin_g[1], s.origin_g[2] = x, y, z
+        if not s.skip_view:
+            s.ray_depth_q16[0][0] = int(x) % 65536  # the picture shows where he stands
         s.level_transition_count = int(x > float(os.environ.get("LEVEL_ENDS_AT", "1e9")))
         s.ack_seq = s.req_seq
     """
@@ -172,6 +175,18 @@ class TestCompareOriginal(unittest.TestCase):
         self.assertTrue(any("no.dem" in text for text in said))
         with self.assertRaises(ValueError):
             compare([self.folder / "no.dem"], self._engine(1.0), say=said.append)
+
+    def test_a_player_who_was_put_somewhere_goes_on_seeing(self) -> None:
+        # The view was switched off for the move and never on again, so a bot trained with a frozen picture
+        pool = EngineWorkerPool(1, self._engine(0.5))
+        self.addCleanup(pool.close)
+        pool.reset()
+        worker = pool.workers[0]
+        worker.place((1000.0, 0.0, 0.0), (0.0, 0.0, 0.0), 0.0, 0.0)
+        self.assertEqual(int(worker.shm.buffer.read_observation().ray_depth_q16[0, 0]), 1000)
+        for _ in range(5):
+            pool.step([ActionCmd(forward_move=1.0, step_ticks=8)])
+        self.assertGreater(int(worker.shm.buffer.read_observation().ray_depth_q16[0, 0]), 1000)
 
 
 class TestMovementJudge(unittest.TestCase):
