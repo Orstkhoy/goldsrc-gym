@@ -343,7 +343,7 @@ class EngineWorkerHandle:
         """Put the player at an exact place. The engine marks such a run as tainted until the next reset."""
         if not self.shm.buffer.slot.slot_flags & int(SlotFlags.CAN_PLACE):
             raise RuntimeError("This gsr_qa_worker cannot place the player. Build it from a newer GoldSrc Reborn")
-        self.shm.buffer.slot.skip_view = 1
+        self.shm.buffer.slot.skip_view = 0  # show the new place, and everything after it
         self._pending_seq = self.shm.buffer.write_place(origin, velocity, yaw_deg, pitch_deg, ducking=ducking)
         self._pending_deadline = time.perf_counter() + self.config.step_timeout_s
         try:
